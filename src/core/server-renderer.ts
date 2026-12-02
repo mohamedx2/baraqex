@@ -4,6 +4,7 @@
 
 import { VNode } from './types.js';
 import { prepareRender, finishRender } from './hooks.js';
+import { SVG_NS, getNamespace, getChildNamespace, svgAttribute } from './svg.js';
 
 type Component = (props: any) => any;
 
@@ -47,7 +48,10 @@ export async function* renderToStream(vnode: VNode | any): AsyncGenerator<string
 /**
  * Internal function to convert a virtual node to an HTML string
  */
-function renderNodeToString(vnode: VNode | string | number | boolean | null | undefined | any[]): string {
+function renderNodeToString(
+  vnode: VNode | string | number | boolean | null | undefined | any[],
+  ns?: string
+): string {
   // Handle primitive values
   if (vnode === null || vnode === undefined) return '';
   if (typeof vnode === 'boolean') return '';
@@ -55,7 +59,7 @@ function renderNodeToString(vnode: VNode | string | number | boolean | null | un
   
   // Handle arrays
   if (Array.isArray(vnode)) {
-    return vnode.map(child => renderNodeToString(child)).join('');
+    return vnode.map(child => renderNodeToString(child, ns)).join('');
   }
   
   // Handle objects without type (not VNode)
@@ -72,14 +76,14 @@ function renderNodeToString(vnode: VNode | string | number | boolean | null | un
       const children = props?.children;
       if (children == null) return '';
       return Array.isArray(children)
-        ? children.map(child => renderNodeToString(child)).join('')
-        : renderNodeToString(children);
+        ? children.map(child => renderNodeToString(child, ns)).join('')
+        : renderNodeToString(children, ns);
     }
     
     const Component = type as Component;
     try {
       const renderedNode = Component(props || {});
-      return renderNodeToString(renderedNode);
+      return renderNodeToString(renderedNode, ns);
     } catch (error) {
       console.error('Error rendering component:', error);
       return `<!-- Error rendering component: ${escapeHtml(String(error))} -->`;
@@ -89,6 +93,7 @@ function renderNodeToString(vnode: VNode | string | number | boolean | null | un
   // Handle intrinsic elements (regular HTML tags)
   if (typeof type === 'string') {
     const tag = type;
+    const elementNs = getNamespace(tag, ns);
     let attrs = '';
     
     // Convert props to HTML attributes
@@ -106,6 +111,7 @@ function renderNodeToString(vnode: VNode | string | number | boolean | null | un
         if (key === 'className') attrName = 'class';
         else if (key === 'htmlFor') attrName = 'for';
         else if (key === 'tabIndex') attrName = 'tabindex';
+        else if (elementNs === SVG_NS) attrName = svgAttribute(key).name;
         
         // Skip event handlers
         if (attrName.startsWith('on') && typeof value === 'function') continue;
@@ -145,8 +151,9 @@ function renderNodeToString(vnode: VNode | string | number | boolean | null | un
       ? Array.isArray(props.children) ? props.children : [props.children]
       : [];
     
+    const childNs = getChildNamespace(tag, elementNs);
     for (const child of childrenArray) {
-      children += renderNodeToString(child);
+      children += renderNodeToString(child, childNs);
     }
     
     return `<${tag}${attrs}>${children}</${tag}>`;
@@ -157,8 +164,8 @@ function renderNodeToString(vnode: VNode | string | number | boolean | null | un
     const children = props?.children;
     if (children == null) return '';
     return Array.isArray(children)
-      ? children.map(child => renderNodeToString(child)).join('')
-      : renderNodeToString(children);
+      ? children.map(child => renderNodeToString(child, ns)).join('')
+      : renderNodeToString(children, ns);
   }
   
   // Fallback for unknown node types
