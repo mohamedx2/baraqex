@@ -7,6 +7,7 @@
 
 import { VNode } from './types.js';
 import { prepareRender, finishRender, setRenderCallback, getCurrentRoot } from './hooks.js';
+import { SVG_NS, getNamespace, getChildNamespace, svgAttribute } from './svg.js';
 
 const isBrowser = typeof document !== 'undefined';
 
@@ -74,10 +75,29 @@ function createTextNode(text: string): Text {
   return document.createTextNode(text);
 }
 
+// ---------------------------------------------------------------------------
+// Namespaces — <svg> and <math> subtrees must be created with createElementNS,
+// otherwise the browser builds inert HTMLUnknownElements that never render.
+// ---------------------------------------------------------------------------
+
+function createDomElement(type: string, ns?: string): Element {
+  return ns ? document.createElementNS(ns, type) : document.createElement(type);
+}
+
+function setDomAttribute(element: Element, key: string, value: string): void {
+  if (element.namespaceURI === SVG_NS) {
+    const attr = svgAttribute(key);
+    if (attr.ns) element.setAttributeNS(attr.ns, attr.name, value);
+    else element.setAttribute(attr.name, value);
+    return;
+  }
+  element.setAttribute(key, value);
+}
+
 /**
- * Apply props to a real DOM element
+ * Apply props to a real DOM element (HTML, SVG or MathML)
  */
-export function applyProps(element: HTMLElement, props: Record<string, any>): void {
+export function applyProps(element: Element, props: Record<string, any>): void {
   for (const [key, value] of Object.entries(props)) {
     if (key === 'children') continue;
 
@@ -89,7 +109,7 @@ export function applyProps(element: HTMLElement, props: Record<string, any>): vo
       const eventName = key.slice(2).toLowerCase();
       element.addEventListener(eventName, value as EventListener);
     } else if (key === 'style' && typeof value === 'object') {
-      Object.assign(element.style, value);
+      Object.assign((element as HTMLElement | SVGElement).style, value);
     } else if (key === 'dangerouslySetInnerHTML' && value && (value as any).__html) {
       element.innerHTML = (value as any).__html;
     } else if (key === 'ref') {
@@ -99,11 +119,7 @@ export function applyProps(element: HTMLElement, props: Record<string, any>): vo
         (value as { current: any }).current = element;
       }
     } else if (value !== false && value != null) {
-      if (value === true) {
-        element.setAttribute(key, '');
-      } else {
-        element.setAttribute(key, String(value));
-      }
+      setDomAttribute(element, key, value === true ? '' : String(value));
     }
   }
 }
@@ -111,7 +127,7 @@ export function applyProps(element: HTMLElement, props: Record<string, any>): vo
 /**
  * Create a DOM element from a virtual node (async for component support)
  */
-export async function createElement(vnode: VNode | any): Promise<Node> {
+export async function createElement(vnode: VNode | any, parentNs?: string): Promise<Node> {
   assertBrowser('createElement');
 
   // Handle primitives and null
@@ -127,7 +143,7 @@ export async function createElement(vnode: VNode | any): Promise<Node> {
   if (Array.isArray(vnode)) {
     const fragment = document.createDocumentFragment();
     for (const child of vnode) {
-      const node = await createElement(child);
+      const node = await createElement(child, parentNs);
       fragment.appendChild(node);
     }
     return fragment;
@@ -142,29 +158,31 @@ export async function createElement(vnode: VNode | any): Promise<Node> {
       if (type === Fragment) {
         const children = props?.children;
         if (children == null) return createTextNode('');
-        return createElement(children);
+        return createElement(children, parentNs);
       }
 
       const root = getCurrentRoot() ?? undefined;
       const renderId = prepareRender(root);
       try {
         const result = type(props || {});
-        return await createElement(result);
+        return await createElement(result, parentNs);
       } finally {
         finishRender();
       }
     }
 
-    // Create DOM element for intrinsic elements
-    const element = document.createElement(type as string);
+    // Create DOM element for intrinsic elements (namespace-aware)
+    const ns = getNamespace(type as string, parentNs);
+    const element = createDomElement(type as string, ns);
     applyProps(element, props || {});
 
     // Handle children
     const children = props?.children;
     if (children != null) {
+      const childNs = getChildNamespace(type as string, ns);
       const childArray = Array.isArray(children) ? children : [children];
       for (const child of childArray) {
-        const childNode = await createElement(child);
+        const childNode = await createElement(child, childNs);
         element.appendChild(childNode);
       }
     }
@@ -179,7 +197,7 @@ export async function createElement(vnode: VNode | any): Promise<Node> {
 /**
  * Synchronous createElement (browser-only, no async component support)
  */
-export function createElementSync(vnode: VNode | any): Node {
+export function createElementSync(vnode: VNode | any, parentNs?: string): Node {
   assertBrowser('createElementSync');
 
   if (vnode == null || typeof vnode === 'boolean') {
@@ -193,7 +211,7 @@ export function createElementSync(vnode: VNode | any): Node {
   if (Array.isArray(vnode)) {
     const fragment = document.createDocumentFragment();
     for (const child of vnode) {
-      fragment.appendChild(createElementSync(child));
+      fragment.appendChild(createElementSync(child, parentNs));
     }
     return fragment;
   }
@@ -203,20 +221,22 @@ export function createElementSync(vnode: VNode | any): Node {
 
     if (typeof type === 'function') {
       if (type === Fragment) {
-        return createElementSync(props?.children);
+        return createElementSync(props?.children, parentNs);
       }
       const result = type(props || {});
-      return createElementSync(result);
+      return createElementSync(result, parentNs);
     }
 
-    const element = document.createElement(type as string);
+    const ns = getNamespace(type as string, parentNs);
+    const element = createDomElement(type as string, ns);
     applyProps(element, props || {});
 
     const children = props?.children;
     if (children != null) {
+      const childNs = getChildNamespace(type as string, ns);
       const childArray = Array.isArray(children) ? children : [children];
       for (const child of childArray) {
-        element.appendChild(createElementSync(child));
+        element.appendChild(createElementSync(child, childNs));
       }
     }
 
