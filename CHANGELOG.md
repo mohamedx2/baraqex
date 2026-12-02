@@ -5,6 +5,23 @@ All notable changes to Baraqex will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **Inline SVG never rendered.** `createElement()` / `createElementSync()`
+  always used `document.createElement()`, so `<svg>`, `<path>`, `<circle>` …
+  were created in the HTML namespace as inert `HTMLUnknownElement`s and drew
+  nothing (icons were invisible, with no error). Elements are now created with
+  `createElementNS()`: `<svg>` and its descendants use the SVG namespace,
+  `<math>` uses MathML, and children of `<foreignObject>` return to HTML.
+- SVG props follow React's JSX conventions in both the DOM and server
+  renderers: presentation props are kebab-cased (`strokeWidth` →
+  `stroke-width`), real camelCase attributes are kept (`viewBox`,
+  `preserveAspectRatio`, …), and `xlinkHref` / `xmlSpace` are written in their
+  XLink / XML namespaces. Server-rendered SVG now matches the client.
+- Added regression tests (`tests/client/svg.test.ts`, jsdom) that fail
+  without the fix.
+
 ## [2.0.9] - 2026-10-09
 
 ### Fixed
