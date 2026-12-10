@@ -15,7 +15,15 @@ import { fileURLToPath } from 'url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const dir = mkdtempSync(join(tmpdir(), 'baraqex-smoke-'));
-const run = (cmd, cwd = dir) => execSync(cmd, { cwd, stdio: ['ignore', 'pipe', 'inherit'] }).toString();
+const run = (cmd, cwd = dir) => {
+  try {
+    return execSync(cmd, { cwd, stdio: ['ignore', 'pipe', 'inherit'] }).toString();
+  } catch (error) {
+    // show what the failing command printed (stdout is captured, not inherited)
+    if (error.stdout) process.stderr.write(error.stdout.toString());
+    throw error;
+  }
+};
 
 try {
   run(`npm pack --ignore-scripts --pack-destination "${dir}"`, root);
@@ -107,7 +115,7 @@ try {
   if (!(b.renderToString.mean > 0) || !(b.htmlBytes > 0)) throw new Error('bench: no measurement');
   run(`${cli} export`, app);
   for (const f of ['about/index.html', 'docs/example/index.html', '404.html']) readFileSync(join(app, 'out', f));
-  run('node --test test/', app);
+  run('node --test test/app.test.mjs', app);
   console.log('✓ CLI: create, add:page/api/component, routes, build, doctor, analyze, bench, export and the app tests OK');
 } finally {
   rmSync(dir, { recursive: true, force: true });

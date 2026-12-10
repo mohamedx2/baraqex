@@ -13,7 +13,7 @@
     "start": "baraqex start",
     "export": "baraqex export",
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/",
+    "test": "node --test test/app.test.mjs",
     "docker:build": "docker build -t baraqex-app .",
     "docker:run": "docker run --rm -p 3000:3000 baraqex-app"
   },
