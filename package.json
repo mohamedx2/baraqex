@@ -1,6 +1,6 @@
 {
   "name": "baraqex",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "A full-stack WebAssembly framework for building fast, modern web applications.",
   "main": "dist/index.cjs",
   "module": "dist/index.js",

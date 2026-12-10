@@ -18,7 +18,7 @@
     "docker:run": "docker run --rm -p 3000:3000 baraqex-app"
   },
   "dependencies": {
-    "baraqex": "^2.1.0"
+    "baraqex": "^2.2.0"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
