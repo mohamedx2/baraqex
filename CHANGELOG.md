@@ -5,7 +5,46 @@ All notable changes to Baraqex will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.1.0] - 2026-12-10
+
+### Added
+- **Static site generation:** `generateStaticSite()` (from `baraqex/server`) and
+  `baraqex export`. Supports `getStaticProps`, and `getStaticPaths` for dynamic
+  routes. It writes `404.html`, copies `public/`, and skips pages that need a
+  server (`getServerSideProps`).
+- **App CLI:** `baraqex dev` (rebuild + restart on change), `baraqex build`
+  (pages, API routes and a hydration bundle into `.baraqex/`), `baraqex start`
+  (production SSR server), `baraqex export` (SSG), and `baraqex docker`
+  (multi-stage Dockerfile, `.dockerignore`, `docker-compose.yml`).
+- Page data loading: `getServerSideProps(ctx)` returning `{ props }`,
+  `{ notFound: true }` or `{ redirect }`. Dynamic `[param]` and catch-all
+  `[...param]` pages, custom `404` page, async page components.
+- `/healthz` endpoint on the server, used by the generated Docker health check.
+
+### Fixed
+- **SSR path traversal:** `GET /../x` could make the server import and execute
+  any `.js` file outside `pages/`. Paths are now validated segment by segment.
+- **Context never worked:** `Provider` values were popped before children
+  rendered, so `useContext` (and anything built on it) always got the default
+  value. Renderers now scope Provider values while rendering children (SSR,
+  render and hydrate).
+- **Hydration data was corrupted:** props were HTML-escaped inside a JSON
+  `<script>`, so `JSON.parse` failed on any string containing quotes or `&`.
+  The data is now serialized safely and round-trips exactly.
+- **Memory leak in production SSR:** every request re-imported the page module
+  with a cache-busting query. Reloading now happens only in development.
+- API routes are registered (and awaited) before the server starts, with
+  static routes ahead of `[param]` routes. Unknown `/api/*` requests get a JSON
+  404 instead of an HTML page.
+- SSR pages receive real `query` and `params`. Page components render through
+  the renderer (hooks work). Hydration names use `/` on Windows.
+- Server entries share one runtime with the main entry, so SSR and user pages
+  see the same hook and context state.
+
+### Changed
+- `__APP_DATA__` now contains `{ props, params, path }` (was `{ path, query, api }`).
+- `esbuild` is now a dependency (used by `baraqex build` and `baraqex dev`).
+
 
 ### Fixed
 - **Broken package exports.** `baraqex/hooks`, `/router`, `/store`, `/forms`,
@@ -30,7 +69,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   printed `[object Object]`), and server-only exports throw a clear error
   instead of being `null`.
 
-### Added
+### Added (packaging)
 - `npm run verify` (typecheck, tests, build, packed-consumer smoke test) and
   `npm run smoke`, which installs the packed tarball and imports every entry
   point via ESM and CJS.

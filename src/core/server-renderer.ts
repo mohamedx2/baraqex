@@ -4,6 +4,7 @@
 
 import { VNode } from './types.js';
 import { prepareRender, finishRender } from './hooks.js';
+import { getProviderContext } from './context.js';
 
 type Component = (props: any) => any;
 
@@ -79,6 +80,16 @@ function renderNodeToString(vnode: VNode | string | number | boolean | null | un
         : renderNodeToString(children);
     }
     
+    const ctx = getProviderContext(type);
+    if (ctx) {
+      ctx._push(props?.value);
+      try {
+        return renderNodeToString(props?.children);
+      } finally {
+        ctx._pop();
+      }
+    }
+
     const Component = type as Component;
     try {
       const renderedNode = Component(props || {});

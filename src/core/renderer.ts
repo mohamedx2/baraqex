@@ -7,6 +7,7 @@
  */
 
 import { createElement, applyProps, PREV_PROPS, Fragment } from './jsx-runtime.js';
+import { getProviderContext } from './context.js';
 import {
   beginRenderPass,
   prepareRender,
@@ -62,6 +63,18 @@ async function flattenVnodes(vnodes: any, out: any[]): Promise<void> {
           const children = props?.children;
           if (children != null) {
             await flattenVnodes(Array.isArray(children) ? children : [children], out);
+          }
+          continue;
+        }
+
+        const ctx = getProviderContext(type);
+        if (ctx) {
+          ctx._push(props?.value);
+          try {
+            const children = props?.children;
+            if (children != null) await flattenVnodes(Array.isArray(children) ? children : [children], out);
+          } finally {
+            ctx._pop();
           }
           continue;
         }
@@ -309,6 +322,16 @@ async function hydrateElement(vnode: any, nextElement: () => HTMLElement | null)
         const children = props?.children;
         if (children == null) return true;
         return hydrateElement(children, nextElement);
+      }
+
+      const ctx = getProviderContext(type);
+      if (ctx) {
+        ctx._push(props?.value);
+        try {
+          return await hydrateElement(props?.children, nextElement);
+        } finally {
+          ctx._pop();
+        }
       }
 
       const root = getCurrentRoot() ?? undefined;

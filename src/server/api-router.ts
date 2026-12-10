@@ -37,7 +37,7 @@ export class ApiRouter {
     try {
       const express = await import('express');
       this.router = express.default.Router();
-      this.setupRoutes();
+      await this.setupRoutes();
       this.initialized = true;
       console.log('✅ API Router initialized successfully');
     } catch (error: any) {
@@ -53,35 +53,48 @@ export class ApiRouter {
     return this.initialized && this.router !== null;
   }
 
-  private setupRoutes() {
+  /**
+   * Register every route file, awaiting each import so all routes exist when
+   * initialize() resolves. Static routes are registered before dynamic ones
+   * so `/users/new` is not captured by `/users/:id`.
+   */
+  private async setupRoutes() {
     if (!fs.existsSync(this.apiDir)) {
       console.log(`API directory not found: ${this.apiDir}`);
       return;
     }
 
-    this.scanDirectory(this.apiDir, '');
+    const routes: { file: string; route: string }[] = [];
+    this.scanDirectory(this.apiDir, '', routes);
+    routes.sort((a, b) => {
+      const dyn = (r: string) => (r.includes(':') ? 1 : 0);
+      return dyn(a.route) - dyn(b.route) || b.route.split('/').length - a.route.split('/').length;
+    });
+    for (const { file, route } of routes) {
+      await this.registerRoute(file, route);
+    }
   }
 
-  private scanDirectory(dirPath: string, routePrefix: string) {
+  private scanDirectory(dirPath: string, routePrefix: string, out: { file: string; route: string }[]) {
     const entries = fs.readdirSync(dirPath, { withFileTypes: true });
 
     for (const entry of entries) {
+      if (entry.name.startsWith('_') || entry.name.startsWith('.')) continue;
       const fullPath = path.join(dirPath, entry.name);
-      
+
       if (entry.isDirectory()) {
-        // Recursively scan subdirectories
-        this.scanDirectory(fullPath, `${routePrefix}/${entry.name}`);
+        const dirName = entry.name.match(/^\[(.+)\]$/) ? `:${entry.name.slice(1, -1)}` : entry.name;
+        this.scanDirectory(fullPath, `${routePrefix}/${dirName}`, out);
       } else if (this.isRouteFile(entry.name)) {
-        // Process route file
-        const routePath = this.getRoutePath(entry.name, routePrefix);
-        this.registerRoute(fullPath, routePath);
+        out.push({ file: fullPath, route: this.getRoutePath(entry.name, routePrefix) });
       }
     }
   }
 
   private isRouteFile(filename: string): boolean {
-    return filename.endsWith('.js') || 
-           filename.endsWith('.ts') || 
+    if (filename.endsWith('.d.ts') || /\.(test|spec)\.[a-z]+$/.test(filename)) return false;
+    return filename.endsWith('.js') ||
+           filename.endsWith('.ts') ||
            filename.endsWith('.mjs');
   }
 
@@ -110,11 +123,7 @@ export class ApiRouter {
       // Convert to proper file:// URL - this fixes the Windows ESM issue
       const fileUrl = pathToFileURL(absolutePath).href;
       
-      // Add cache busting parameter to force reload
-      const urlWithTimestamp = `${fileUrl}?t=${Date.now()}`;
-      
-      // Dynamic import the route file
-      const routeModule = await import(urlWithTimestamp);
+      const routeModule = await import(fileUrl);
       
       if (!this.isValidRouteModule(routeModule)) {
         console.warn(`Invalid route module: ${filePath}`);

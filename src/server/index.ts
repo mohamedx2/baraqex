@@ -11,23 +11,9 @@ import { requestLogger, errorHandler, notFoundHandler, rateLimit } from './middl
 import * as utils from './utils.js';
 import * as templates from './templates.js';
 import { initNodeWasm, loadGoWasmFromFile } from './wasm.js';
-import { pathToFileURL } from 'url';
-
-// Helper function to get the component name from the file path
-function getComponentName(filePath: string, pagesDir: string): string {
-  try {
-    // Get relative path from pages directory
-    const relativePath = path.relative(pagesDir, filePath);
-    // Remove extension
-    const withoutExt = relativePath.replace(/\.[^/.]+$/, '');
-    // Replace index with empty for clean paths
-    const cleanPath = withoutExt.replace(/\/index$/, '');
-    // Convert to module path format
-    return `/pages/${cleanPath}`;
-  } catch (e) {
-    return '';
-  }
-}
+import { jsx } from '../core/jsx-runtime.js';
+import { listPages, matchPage, renderPage as renderPageFile, type PageRoute } from './pages.js';
+import type { DocumentOptions } from './templates.js';
 
 export interface ServerConfig {
   port?: number;
@@ -44,6 +30,14 @@ export interface ServerConfig {
     secret: string;
     expiresIn?: string | number;
   };
+  /**
+   * Re-import page modules on every request so edits show up without a
+   * restart. Defaults to true unless NODE_ENV=production. Leaks memory, so
+   * never enable it in production.
+   */
+  devReload?: boolean;
+  /** Document options for SSR pages (scripts, styles, lang, ...). */
+  document?: DocumentOptions;
 }
 
 export class Server {
@@ -103,6 +97,11 @@ export class Server {
         this.app.use(this.auth.initialize());
       }
       
+      // Liveness probe for containers and load balancers
+      this.app.get('/healthz', (_req: any, res: any) => {
+        res.json({ status: 'ok', uptime: process.uptime() });
+      });
+
       // Static files - setup before other routes
       const staticPath = path.resolve(process.cwd(), this.config.staticDir!);
       if (fs.existsSync(staticPath)) {
@@ -210,159 +209,81 @@ export class Server {
     }
   }
 
+  private pageRoutes: PageRoute[] | null = null;
+
+  private getPageRoutes(): PageRoute[] {
+    const pagesDir = path.resolve(process.cwd(), this.config.pagesDir!);
+    if (this.isDevReload() || !this.pageRoutes) {
+      this.pageRoutes = listPages(pagesDir);
+    }
+    return this.pageRoutes;
+  }
+
+  private isDevReload(): boolean {
+    return this.config.devReload ?? process.env.NODE_ENV !== 'production';
+  }
+
   private setupPageRoutes() {
     const pagesPath = path.resolve(process.cwd(), this.config.pagesDir!);
     if (!fs.existsSync(pagesPath)) {
       return;
     }
 
-    // Setup catch-all route for SSR - but only if pages directory exists
-    this.app.get('*', async (req: { path: string; }, res: { status: (arg0: number) => { (): any; new(): any; send: { (arg0: string): void; new(): any; }; }; }) => {
+    this.app.get('*', async (req: any, res: any, next: any) => {
+      // Unknown /api/* requests get the JSON 404 from notFoundHandler, not an HTML page
+      if (req.path === '/api' || req.path.startsWith('/api/')) return next();
       try {
-        const { html, statusCode } = await this.renderPage(req.path);
-        res.status(statusCode || 200).send(html);
+        const result = await this.renderPage(req.path, { query: req.query ?? {}, req, res });
+        if (result.redirect) {
+          res.redirect(result.statusCode, result.redirect);
+          return;
+        }
+        res.status(result.statusCode).type('html').send(result.html);
       } catch (error) {
-        console.error('Error rendering page:', error);
-        const errorHtml = templates.generateErrorPage(500, 'Server Error');
-        res.status(500).send(errorHtml);
+        next(error);
       }
     });
   }
 
-  private async renderPage(routePath: string): Promise<{ html: string, statusCode?: number }> {
-    try {
-      // Try to find the page component
-      const pagesDir = this.config.pagesDir ? path.resolve(process.cwd(), this.config.pagesDir) : '';
-      if (!pagesDir || !fs.existsSync(pagesDir)) {
-        return { 
-          html: templates.generateErrorPage(404, 'Pages directory not found'), 
-          statusCode: 404 
-        };
-      }
-      
-      // Normalize the path
-      let normalizedPath = routePath;
-      if (!normalizedPath.startsWith('/')) {
-        normalizedPath = '/' + normalizedPath;
-      }
-      
-      // Default to index for the root
-      if (normalizedPath === '/') {
-        normalizedPath = '/index';
-      }
-      
-      // Try to find a matching page file
-      let pagePath = '';
-      const possiblePaths = [
-        path.join(pagesDir, `${normalizedPath}.js`),
-        path.join(pagesDir, `${normalizedPath}.ts`),
-        path.join(pagesDir, `${normalizedPath}.jsx`),
-        path.join(pagesDir, `${normalizedPath}.tsx`),
-        path.join(pagesDir, `${normalizedPath}/index.js`),
-        path.join(pagesDir, `${normalizedPath}/index.ts`),
-        path.join(pagesDir, `${normalizedPath}/index.jsx`),
-        path.join(pagesDir, `${normalizedPath}/index.tsx`)
-      ];
-      
-      for (const p of possiblePaths) {
-        if (fs.existsSync(p)) {
-          pagePath = p;
-          break;
-        }
-      }
-      
-      // Handle 404 if page not found
-      if (!pagePath) {
-        return { 
-          html: templates.generateErrorPage(404, `Page not found: ${normalizedPath}`), 
-          statusCode: 404 
-        };
-      }
-      
-      // Import and render the page component
-      try {
-        // Fix the Windows ESM import issue by using pathToFileURL
-        const absolutePath = path.isAbsolute(pagePath) ? pagePath : path.resolve(pagePath);
-        const fileUrl = pathToFileURL(absolutePath).href;
-        const urlWithTimestamp = `${fileUrl}?t=${Date.now()}`;
-        
-        const pageModule = await import(urlWithTimestamp);
-        if (!pageModule || !pageModule.default) {
-          throw new Error(`No default export found in ${pagePath}`);
-        }
-        
-        const PageComponent = pageModule.default;
-        const initialProps = {
-          // Provide any initial props here
-          path: normalizedPath,
-          query: {}, // Could be parsed from URL
-          api: { serverTime: new Date().toISOString() }
-        };
-        
-        // Render the component to HTML
-        const renderResult = await renderComponent(PageComponent, initialProps);
-        
-        if (!renderResult.success) {
-          return { 
-            html: templates.generateErrorPage(500, 'Failed to render page', renderResult.error instanceof Error ? renderResult.error : new Error('Unknown error')), 
-            statusCode: 500 
-          };
-        }
-        
-        // Get the HTML string from the render result (it's already a string)
-        const htmlContent = renderResult.html;
-        
-        // Generate the full HTML document
-        let pageTitle = 'My App';
-        try {
-          // Try to extract title from component if it has a getTitle method
-          if (typeof PageComponent.getTitle === 'function') {
-            pageTitle = PageComponent.getTitle(initialProps);
-          } else if (PageComponent.title) {
-            pageTitle = PageComponent.title;
-          }
-        } catch (e) {
-          // Ignore title errors
-        }
-        
-        // Parse the component name for hydration
-        const componentName = getComponentName(pagePath, pagesDir);
-        
-        // Generate full HTML document with our template
-        const fullHtml = templates.generateDocument(htmlContent, {
-          title: pageTitle,
-          // Get description from component if available
-          description: typeof PageComponent.getDescription === 'function' 
-            ? PageComponent.getDescription(initialProps) 
-            : (PageComponent.description || ''),
-          // Add scripts for client-side hydration
-          scripts: ['/client.js'],
-          // Add any custom meta tags
-          meta: typeof PageComponent.getMeta === 'function'
-            ? PageComponent.getMeta(initialProps)
-            : {},
-          // Add custom styles
-          styles: ['/styles.css'],
-          // Add initial data for client-side hydration
-          initialData: initialProps,
-          // Add component information for hydration
-          componentName: componentName
+  /**
+   * Render the page for a URL path. Public so it can be used from custom
+   * routes and tests.
+   */
+  public async renderPage(
+    routePath: string,
+    extra: { query?: Record<string, any>; req?: any; res?: any } = {}
+  ): Promise<{ html: string; statusCode: number; redirect?: string }> {
+    const pagesDir = path.resolve(process.cwd(), this.config.pagesDir!);
+    const notFound = async () => {
+      const custom = matchPage(this.getPageRoutes(), '/404');
+      if (custom && custom.route.pattern === '/404') {
+        const r = await renderPageFile(custom, { path: routePath, params: {}, query: {} }, {
+          mode: 'ssr', pagesDir, fresh: this.isDevReload(), document: this.config.document,
         });
-        
-        return { html: fullHtml, statusCode: 200 };
-        
-      } catch (error) {
-        console.error('Error rendering page:', error);
-        return { 
-          html: templates.generateErrorPage(500, 'Error rendering page', error instanceof Error ? error : new Error('Unknown error')), 
-          statusCode: 500 
-        };
+        if (r.kind === 'html') return { html: r.html, statusCode: 404 };
       }
+      return { html: templates.generateErrorPage(404, 'Page not found'), statusCode: 404 };
+    };
+
+    const match = matchPage(this.getPageRoutes(), routePath);
+    if (!match || match.route.pattern === '/404') return notFound();
+
+    try {
+      const result = await renderPageFile(
+        match,
+        { path: routePath, params: match.params, query: extra.query ?? {}, req: extra.req, res: extra.res },
+        { mode: 'ssr', pagesDir, fresh: this.isDevReload(), document: this.config.document }
+      );
+      if (result.kind === 'notFound') return notFound();
+      if (result.kind === 'redirect') {
+        return { html: '', statusCode: result.statusCode, redirect: result.destination };
+      }
+      return { html: result.html, statusCode: result.statusCode };
     } catch (error) {
-      console.error('Error finding page:', error);
-      return { 
-        html: templates.generateErrorPage(500, 'Server error', error instanceof Error ? error : new Error('Unknown error')), 
-        statusCode: 500 
+      console.error(`Error rendering page ${routePath}:`, error);
+      return {
+        html: templates.generateErrorPage(500, 'Error rendering page', error instanceof Error ? error : undefined),
+        statusCode: 500,
       };
     }
   }
@@ -537,11 +458,13 @@ export function parseCookies(req: any): Record<string, string> {
   return cookies;
 }
 
-// Fix the renderComponent function to return synchronous result
+/**
+ * Render a component to an HTML string (synchronous). The component is
+ * rendered through the renderer — not called directly — so hooks work.
+ */
 export const renderComponent = (Component: any, props: any = {}) => {
   try {
-    // Create HTML string from component using synchronous renderToString
-    const html = renderToString(Component(props));
+    const html = renderToString(jsx(Component, props));
     return {
       html: typeof html === 'string' ? html : String(html),
       success: true
@@ -555,6 +478,12 @@ export const renderComponent = (Component: any, props: any = {}) => {
     };
   }
 };
+
+// Static site generation and file-based pages
+export { generateStaticSite } from './ssg.js';
+export type { StaticSiteOptions, StaticSiteResult } from './ssg.js';
+export { listPages, matchPage, renderPage, buildPath } from './pages.js';
+export type { PageRoute, PageMatch, PageContext, PageResult } from './pages.js';
 
 // Export WASM utilities for server-side usage
 export { initNodeWasm, loadGoWasmFromFile } from './wasm.js';
