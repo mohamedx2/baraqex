@@ -46,3 +46,31 @@ describe('renderToString', () => {
       .toBe('<div><i>raw</i></div>');
   });
 });
+
+import { createContext, useContext } from '../../src/core/context.js';
+
+describe('context during SSR', () => {
+  it('Provider values reach nested consumers and are scoped', () => {
+    const Theme = createContext('light');
+    const Label = () => h('span', null, useContext(Theme));
+    const html = renderToString(
+      h('div', null,
+        h(Label, null),
+        h(Theme.Provider, { value: 'dark' },
+          h(Label, null),
+          h(Theme.Provider, { value: 'blue' }, h(Label, null)),
+          h(Label, null)),
+        h(Label, null))
+    );
+    expect(html).toBe('<div><span>light</span><span>dark</span><span>blue</span><span>dark</span><span>light</span></div>');
+  });
+
+  it('Consumer render-prop receives the provided value', () => {
+    const User = createContext({ name: 'anon' });
+    const html = renderToString(
+      h(User.Provider, { value: { name: 'amira' } },
+        h(User.Consumer, { children: (u: any) => h('b', null, u.name) }))
+    );
+    expect(html).toBe('<b>amira</b>');
+  });
+});

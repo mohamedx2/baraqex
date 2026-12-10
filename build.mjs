@@ -6,7 +6,8 @@
  *   the core runtime (hook state, current root, context). Building them
  *   separately would give each subpath its own hook state and break apps that
  *   mix imports.
- * - Server entries are built the same way into dist/server.
+ * - Server entries are part of that same pass (dist/server/*), so SSR and
+ *   user pages share hook/context state.
  * - A CommonJS bundle of the main entry backs the `require` export condition.
  * - Every path referenced from package.json "exports" is verified at the end,
  *   so a missing file fails the build instead of failing for users.
@@ -38,13 +39,15 @@ const clientEntries = {
   forms: 'src/forms.ts',
 };
 
+// Server entries live in the SAME split build as the client entries so the
+// server renderer and user pages (which import 'baraqex') share one runtime.
 const serverEntries = {
-  index: 'src/server/index.ts',
-  database: 'src/server/database.ts',
-  auth: 'src/server/auth.ts',
-  middleware: 'src/server/middleware.ts',
-  'api-router': 'src/server/api-router.ts',
-  wasm: 'src/server/wasm.ts',
+  'server/index': 'src/server/index.ts',
+  'server/database': 'src/server/database.ts',
+  'server/auth': 'src/server/auth.ts',
+  'server/middleware': 'src/server/middleware.ts',
+  'server/api-router': 'src/server/api-router.ts',
+  'server/wasm': 'src/server/wasm.ts',
 };
 
 function step(label, fn) {
@@ -60,24 +63,13 @@ const steps = [
   step('Type declarations', () => {
     execSync('npx tsc --emitDeclarationOnly', { stdio: 'inherit' });
   }),
-  step('Client + universal bundles (ESM, shared chunks)', () =>
+  step('ESM bundles (client, universal and server; shared chunks)', () =>
     build({
       ...common,
-      entryPoints: clientEntries,
+      entryPoints: { ...clientEntries, ...serverEntries },
       outdir: 'dist',
       format: 'esm',
       platform: 'neutral',
-      splitting: true,
-      chunkNames: 'chunks/[name]-[hash]',
-    })
-  ),
-  step('Server bundles (ESM, Node)', () =>
-    build({
-      ...common,
-      entryPoints: serverEntries,
-      outdir: 'dist/server',
-      format: 'esm',
-      platform: 'node',
       splitting: true,
       chunkNames: 'chunks/[name]-[hash]',
     })

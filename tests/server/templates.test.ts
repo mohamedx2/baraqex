@@ -45,8 +45,10 @@ describe('Server Templates', () => {
       const html = generateDocument(content, { initialData });
       
       expect(html).toContain('id="__APP_DATA__"');
-      expect(html).toContain('&quot;user&quot;:&quot;test&quot;');
-      expect(html).toContain('&quot;id&quot;:123');
+      // Script contents are raw text: the JSON must parse as-is (not HTML-escaped)
+      expect(html).toContain('"user":"test"');
+      const json = html.match(/id="__APP_DATA__" type="application\/json">([\s\S]*?)<\/script>/)![1];
+      expect(JSON.parse(json)).toEqual(initialData);
     });
 
     it('should escape HTML in attributes', () => {

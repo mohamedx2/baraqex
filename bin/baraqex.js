@@ -21,8 +21,11 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const execAsync = promisify(exec);
 
-// Check for package updates
-try {
+import { registerAppCommands } from './commands/app.js';
+
+// Check for package updates (never for runtime/build commands or in CI/production)
+const QUIET_COMMANDS = ['dev', 'build', 'start', 'export', 'docker'];
+if (!QUIET_COMMANDS.includes(process.argv[2]) && !process.env.CI && process.env.NODE_ENV !== 'production') try {
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
   const notifier = updateNotifier({ pkg, updateCheckInterval: 1000 * 60 * 60 * 24 });
   
@@ -738,6 +741,8 @@ function showDashboard() {
     }
   ));
 }
+
+registerAppCommands(program);
 
 // Register commands with improved descriptions
 program

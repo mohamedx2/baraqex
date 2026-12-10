@@ -81,17 +81,17 @@ export function generateDocument(
   
   // Create initial data script
   const initialDataScript = Object.keys(initialData).length > 0 ? 
-    `<script id="__APP_DATA__" type="application/json">${escapeHtml(JSON.stringify(initialData))}</script>` : '';
+    `<script id="__APP_DATA__" type="application/json">${serializeJson(initialData)}</script>` : '';
   
   // Create the complete HTML document
   return `<!DOCTYPE html>
-<html lang="${lang}" ${htmlAttributes}>
+<html lang="${escapeHtml(lang)}" ${htmlAttributes}>
 <head>
   ${metaTags.filter(Boolean).join('\n  ')}
   <title>${escapeHtml(title)}</title>
   ${styleTags.join('\n  ')}
 </head>
-<body class="${bodyClasses}" ${bodyAttributes}>
+<body class="${escapeHtml(bodyClasses)}" ${bodyAttributes}>
   <div id="app-root" data-ssr-root${componentName ? ` data-component="${escapeHtml(componentName)}"` : ''}>${content}</div>
   ${initialDataScript}
   ${scriptTags.join('\n  ')}
@@ -248,6 +248,23 @@ export function generateLoadingPage(message: string = 'Loading...'): string {
     bodyClasses: 'loading-page',
     styles
   });
+}
+
+/**
+ * Serialize data for embedding inside a <script> tag.
+ *
+ * Script contents are raw text (entities are NOT decoded), so HTML-escaping
+ * would corrupt the JSON. Instead escape only the characters that could end
+ * the script element or break JS parsing; the result is still valid JSON and
+ * round-trips through JSON.parse(el.textContent).
+ */
+export function serializeJson(data: unknown): string {
+  return JSON.stringify(data ?? null)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
 }
 
 /**

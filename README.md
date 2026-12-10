@@ -91,6 +91,40 @@ Use the automatic runtime in `tsconfig.json` (or the equivalent esbuild/Vite/Bab
 
 ESM and CommonJS (`require('baraqex')`) are both supported.
 
+### App Commands
+
+Put pages in `src/pages`, API routes in `src/api` and static files in `public/`, then:
+
+| Command | What it does |
+| --- | --- |
+| `baraqex dev` | Development server; rebuilds and restarts on change |
+| `baraqex build` | Production build into `.baraqex/` (server modules + hydration bundle) |
+| `baraqex start` | Production server: SSR, API routes, static files, `/healthz` (`PORT` or `--port`) |
+| `baraqex export` | Static site (SSG) into `out/` |
+| `baraqex docker` | Writes a multi-stage `Dockerfile`, `.dockerignore` and `docker-compose.yml` |
+
+Optional `baraqex.config.js`: `{ port, title, lang, styles, srcDir, outDir, exportDir }`.
+
+### Pages, SSR and SSG
+
+```tsx
+// src/pages/posts/[slug].tsx  →  /posts/:slug
+export async function getStaticPaths() {            // SSG: which pages to export
+  return { paths: [{ params: { slug: 'hello' } }] };
+}
+export async function getStaticProps({ params }) {  // SSG and SSR
+  return { props: { slug: params.slug } };          // or { notFound: true } / { redirect: { destination } }
+}
+export default function Post({ slug }) {
+  return <h1>{slug}</h1>;
+}
+Post.title = 'My post';
+```
+
+Use `getServerSideProps(ctx)` instead for data that must be fresh on every request (`ctx` has `params`, `query`, `req`, `res`). Those pages are served by `baraqex start` and skipped by `baraqex export`. A `src/pages/404.tsx` page replaces the default not-found page.
+
+Programmatic SSG: `import { generateStaticSite } from 'baraqex/server'`.
+
 ---
 
 ## 📖 Basic Usage

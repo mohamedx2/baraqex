@@ -6,53 +6,50 @@
  */
 
 export interface Context<T> {
-  Provider: (props: { value: T; children?: any }) => any;
+  Provider: ((props: { value: T; children?: any }) => any) & { _context?: Context<T> };
   Consumer: (props: { children: (value: T) => any }) => any;
   _id: symbol;
   _defaultValue: T;
+  /** Used by renderers: make `value` current while a Provider's children render. */
+  _push: (value: T) => void;
+  _pop: () => void;
   useSelector: <S>(selector: (state: T) => S) => S;
 }
 
-// Per-context value stack: the last pushed value wins (most-recent Provider)
-const contextStacks = new Map<symbol, any[]>();
-
+/**
+ * Context values are scoped by the renderers: when a renderer meets a
+ * Provider it calls `_push(value)`, renders the Provider's children, then
+ * `_pop()`. The stack lives in the context object itself (not a module-level
+ * map), so it keeps working when the app and the renderer come from
+ * different bundles of baraqex.
+ */
 export function createContext<T>(defaultValue: T): Context<T> {
-  const id = Symbol('context');
-  contextStacks.set(id, []);
+  const stack: T[] = [];
+  const current = () => (stack.length > 0 ? stack[stack.length - 1] : defaultValue);
+
+  const Provider = (({ children }: { value: T; children?: any }) => children) as Context<T>['Provider'];
 
   const context: Context<T> = {
-    Provider: ({ value, children }: { value: T; children?: any }) => {
-      const stack = contextStacks.get(id)!;
-      stack.push(value);
-      // We rely on the fact that the render tree processes children synchronously
-      // before unwinding. If it doesn't we need a different approach.
-      const result = children;
-      stack.pop();
-      return result;
-    },
-    Consumer: ({ children }: { children: (value: T) => any }) => {
-      const stack = contextStacks.get(id);
-      const value = stack && stack.length > 0 ? stack[stack.length - 1] : defaultValue;
-      return children(value);
-    },
-    _id: id,
+    Provider,
+    Consumer: ({ children }: { children: (value: T) => any }) => children(current()),
+    _id: Symbol('context'),
     _defaultValue: defaultValue,
-    useSelector: <S>(selector: (state: T) => S) => {
-      const stack = contextStacks.get(id);
-      const value = stack && stack.length > 0 ? stack[stack.length - 1] : defaultValue;
-      return selector(value);
-    }
+    _push: (value: T) => { stack.push(value); },
+    _pop: () => { stack.pop(); },
+    useSelector: <S>(selector: (state: T) => S) => selector(current()),
   };
-
+  Provider._context = context;
+  (context as any)._current = current;
   return context;
 }
 
+/** If `type` is a context Provider, return its context. */
+export function getProviderContext(type: any): Context<any> | undefined {
+  return type && type._context;
+}
+
 export function useContext<T>(context: Context<T>): T {
-  const stack = contextStacks.get(context._id);
-  if (stack && stack.length > 0) {
-    return stack[stack.length - 1];
-  }
-  return context._defaultValue;
+  return (context as any)._current();
 }
 
 export function getContextValue<T>(context: Context<T>): T {

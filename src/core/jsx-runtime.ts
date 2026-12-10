@@ -7,6 +7,7 @@
 
 import { VNode } from './types.js';
 import { prepareComponentRender, finishRender, setRenderCallback, getCurrentRoot } from './hooks.js';
+import { getProviderContext } from './context.js';
 
 const isBrowser = typeof document !== 'undefined';
 
@@ -155,6 +156,16 @@ export async function createElement(vnode: VNode | any): Promise<Node> {
         return createElement(children);
       }
 
+      const ctx = getProviderContext(type);
+      if (ctx) {
+        ctx._push(props?.value);
+        try {
+          return await createElement(props?.children);
+        } finally {
+          ctx._pop();
+        }
+      }
+
       const root = getCurrentRoot() ?? undefined;
       prepareComponentRender(root, type as Function);
       try {
@@ -214,6 +225,15 @@ export function createElementSync(vnode: VNode | any): Node {
     if (typeof type === 'function') {
       if (type === Fragment) {
         return createElementSync(props?.children);
+      }
+      const ctx = getProviderContext(type);
+      if (ctx) {
+        ctx._push(props?.value);
+        try {
+          return createElementSync(props?.children);
+        } finally {
+          ctx._pop();
+        }
       }
       const result = type(props || {});
       return createElementSync(result);
