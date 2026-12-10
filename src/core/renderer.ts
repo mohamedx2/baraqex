@@ -6,10 +6,11 @@
  * re-renders instead of tearing down the entire DOM.
  */
 
-import { createElement, applyProps, Fragment } from './jsx-runtime.js';
+import { createElement, applyProps, PREV_PROPS, Fragment } from './jsx-runtime.js';
 import {
   beginRenderPass,
   prepareRender,
+  prepareComponentRender,
   finishRender,
   setRenderCallback,
   createRootState,
@@ -28,6 +29,202 @@ const isBrowser = typeof document !== 'undefined';
 // ---------------------------------------------------------------------------
 
 const rootMap = new WeakMap<HTMLElement, RootState>();
+
+// ---------------------------------------------------------------------------
+// In-place reconciliation
+// ---------------------------------------------------------------------------
+
+/**
+ * Flatten virtual children into a sequence where each entry maps to exactly one
+ * DOM node (a Text node or an Element). Arrays, Fragments, and function
+ * components are unwrapped here; function components are rendered with proper
+ * hook bookkeeping so their state ties into the current root.
+ */
+async function flattenVnodes(vnodes: any, out: any[]): Promise<void> {
+  for (const v of vnodes) {
+    if (v == null || typeof v === 'boolean') continue;
+
+    if (Array.isArray(v)) {
+      await flattenVnodes(v, out);
+      continue;
+    }
+
+    if (typeof v === 'number' || typeof v === 'string') {
+      out.push(v);
+      continue;
+    }
+
+    if (typeof v === 'object' && 'type' in v && v.props !== undefined) {
+      const { type, props } = v;
+
+      if (typeof type === 'function') {
+        if (type === Fragment) {
+          const children = props?.children;
+          if (children != null) {
+            await flattenVnodes(Array.isArray(children) ? children : [children], out);
+          }
+          continue;
+        }
+
+        const root = getCurrentRoot() ?? undefined;
+        prepareComponentRender(root, type as Function);
+        try {
+          const result = type(props || {});
+          await flattenVnodes(Array.isArray(result) ? result : [result], out);
+        } finally {
+          finishRender();
+        }
+        continue;
+      }
+
+      out.push({ type, props: props || {} });
+      continue;
+    }
+
+    out.push(String(v));
+  }
+}
+
+/**
+ * Update an element's props in place, replacing listeners and attributes that
+ * changed between renders while preserving the element (and thus focus and
+ * the user's DOM state).
+ */
+function syncProps(element: HTMLElement, props: Record<string, any>): void {
+  const prev: Record<string, any> = (element as any)[PREV_PROPS] || {};
+  const keys = new Set([...Object.keys(prev), ...Object.keys(props)]);
+
+  for (const key of keys) {
+    if (key === 'children') continue;
+
+    const oldValue = prev[key];
+    const value = props[key];
+
+    if (Object.is(oldValue, value)) continue;
+
+    if (key === 'className') {
+      element.setAttribute('class', String(value));
+      if (value == null || value === false) element.removeAttribute('class');
+      continue;
+    }
+    if (key === 'htmlFor') {
+      element.setAttribute('for', value == null || value === false ? '' : String(value));
+      continue;
+    }
+    if (key === 'style' && value && typeof value === 'object') {
+      if (oldValue && typeof oldValue === 'object') {
+        for (const prop of Object.keys(oldValue)) {
+          if (!(prop in (value as any))) (element.style as any)[prop] = '';
+        }
+      }
+      Object.assign(element.style, value);
+      continue;
+    }
+    if (key === 'dangerouslySetInnerHTML' && value && (value as any).__html) {
+      element.innerHTML = (value as any).__html;
+      continue;
+    }
+    if (key === 'ref') {
+      if (typeof value === 'function') value(element);
+      else if (value && typeof value === 'object' && 'current' in value) value.current = element;
+      continue;
+    }
+    if (key.startsWith('on')) {
+      const eventName = key.slice(2).toLowerCase();
+      if (value && typeof value === 'function') {
+        if (oldValue && typeof oldValue === 'function' && oldValue !== value) {
+          element.removeEventListener(eventName, oldValue as EventListener);
+        }
+        element.addEventListener(eventName, value as EventListener);
+      } else if (oldValue && typeof oldValue === 'function') {
+        element.removeEventListener(eventName, oldValue as EventListener);
+      }
+      continue;
+    }
+    if (key === 'value') {
+      (element as any).value = value == null ? '' : String(value);
+      continue;
+    }
+    if (key === 'checked') {
+      (element as any).checked = Boolean(value);
+      continue;
+    }
+
+    if (value == null || value === false) {
+      element.removeAttribute(key);
+    } else if (value === true) {
+      element.setAttribute(key, '');
+    } else {
+      element.setAttribute(key, String(value));
+    }
+  }
+
+  const tracked: Record<string, any> = {};
+  for (const key of Object.keys(props)) {
+    if (key !== 'children') tracked[key] = props[key];
+  }
+  (element as any)[PREV_PROPS] = tracked;
+}
+
+/**
+ * Reconcile an existing element against an intrinsic VNode in place.
+ */
+async function reconcileElement(element: HTMLElement, vnode: any): Promise<void> {
+  syncProps(element, vnode.props || {});
+
+  const children = vnode.props?.children;
+  if (children != null) {
+    await reconcileChildren(element, Array.isArray(children) ? children : [children]);
+  } else if (element.childNodes.length > 0) {
+    element.textContent = '';
+  }
+}
+
+/**
+ * Sync a parent's childNodes with a flattened list of virtual children,
+ * reusing matching nodes and replacing/removing where structure changed.
+ */
+async function reconcileChildren(parent: any, childrenVnodes: any): Promise<void> {
+  const targets: any[] = [];
+  await flattenVnodes(childrenVnodes, targets);
+
+  const dom: any[] = Array.from(parent.childNodes);
+
+  for (let i = 0; i < targets.length; i++) {
+    const v = targets[i];
+    const existing = dom[i];
+
+    if (typeof v === 'number' || typeof v === 'string') {
+      const text = String(v);
+      if (existing && existing.nodeType === 3) {
+        if (existing.nodeValue !== text) existing.nodeValue = text;
+      } else {
+        const textNode = document.createTextNode(text);
+        if (existing) parent.replaceChild(textNode, existing);
+        else parent.appendChild(textNode);
+      }
+      continue;
+    }
+
+    const tagOk =
+      existing &&
+      existing.nodeType === 1 &&
+      (existing as HTMLElement).tagName.toLowerCase() === (v.type as string).toLowerCase();
+
+    if (tagOk) {
+      await reconcileElement(existing, v);
+    } else {
+      const fresh = await createElement(v);
+      if (existing) parent.replaceChild(fresh, existing);
+      else parent.appendChild(fresh);
+    }
+  }
+
+  for (let i = dom.length - 1; i >= targets.length; i--) {
+    const extra = dom[i];
+    if (extra && extra.parentNode === parent) parent.removeChild(extra);
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -57,12 +254,7 @@ export async function render(element: VNode, container: HTMLElement): Promise<vo
     beginRenderPass(root);
     try {
       setRenderCallback(render as any, element, container);
-
-      const domNode = await createElement(element);
-
-      // Replace container contents
-      container.textContent = '';
-      container.appendChild(domNode);
+      await reconcileChildren(container, [element]);
     } finally {
       finishRender();
     }
@@ -120,7 +312,7 @@ async function hydrateElement(vnode: any, nextElement: () => HTMLElement | null)
       }
 
       const root = getCurrentRoot() ?? undefined;
-      prepareRender(root);
+      prepareComponentRender(root, type as Function);
       try {
         const result = type(props || {});
         return await hydrateElement(result, nextElement);

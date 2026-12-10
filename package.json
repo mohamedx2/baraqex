@@ -2,69 +2,72 @@
   "name": "baraqex",
   "version": "2.0.9",
   "description": "A full-stack WebAssembly framework for building fast, modern web applications.",
-  "main": "dist/index.js",
+  "main": "dist/index.cjs",
   "module": "dist/index.js",
   "types": "dist/index.d.ts",
   "type": "module",
   "exports": {
     ".": {
+      "types": "./dist/index.d.ts",
       "browser": "./dist/browser.js",
       "import": "./dist/index.js",
-      "require": "./dist/index.cjs",
-      "types": "./dist/index.d.ts"
+      "require": "./dist/index.cjs"
     },
     "./browser": {
-      "import": "./dist/browser.js",
-      "types": "./dist/browser.d.ts"
-    },
-    "./server": {
-      "node": "./dist/server/index.js",
-      "import": "./dist/server/index.js",
-      "types": "./dist/server/index.d.ts"
-    },
-    "./server/database": {
-      "import": "./dist/server/database.js",
-      "types": "./dist/server/database.d.ts"
-    },
-    "./server/auth": {
-      "import": "./dist/server/auth.js",
-      "types": "./dist/server/auth.d.ts"
-    },
-    "./server/middleware": {
-      "import": "./dist/server/middleware.js",
-      "types": "./dist/server/middleware.d.ts"
-    },
-    "./server/api-router": {
-      "import": "./dist/server/api-router.js",
-      "types": "./dist/server/api-router.d.ts"
-    },
-    "./wasm": {
-      "import": "./dist/wasm.js",
-      "types": "./dist/wasm.d.ts"
-    },
-    "./server/wasm": {
-      "import": "./dist/server/wasm.js",
-      "types": "./dist/server/wasm.d.ts"
+      "types": "./dist/browser.d.ts",
+      "import": "./dist/browser.js"
     },
     "./jsx-runtime": {
-      "import": "./dist/jsx-runtime.js",
-      "types": "./dist/jsx-runtime.d.ts"
+      "types": "./dist/jsx-runtime.d.ts",
+      "import": "./dist/jsx-runtime.js"
+    },
+    "./jsx-dev-runtime": {
+      "types": "./dist/jsx-dev-runtime.d.ts",
+      "import": "./dist/jsx-dev-runtime.js"
     },
     "./hooks": {
-      "import": "./dist/hooks.js",
-      "types": "./dist/hooks.d.ts"
+      "types": "./dist/hooks.d.ts",
+      "import": "./dist/hooks.js"
     },
     "./router": {
-      "import": "./dist/router.js",
-      "types": "./dist/router.d.ts"
+      "types": "./dist/router.d.ts",
+      "import": "./dist/router.js"
     },
     "./store": {
-      "import": "./dist/store.js",
-      "types": "./dist/store.d.ts"
+      "types": "./dist/store.d.ts",
+      "import": "./dist/store.js"
     },
     "./forms": {
-      "import": "./dist/forms.js",
-      "types": "./dist/forms.d.ts"
+      "types": "./dist/forms.d.ts",
+      "import": "./dist/forms.js"
+    },
+    "./wasm": {
+      "types": "./dist/wasm.d.ts",
+      "import": "./dist/wasm.js"
+    },
+    "./server": {
+      "types": "./dist/server/index.d.ts",
+      "import": "./dist/server/index.js"
+    },
+    "./server/database": {
+      "types": "./dist/server/database.d.ts",
+      "import": "./dist/server/database.js"
+    },
+    "./server/auth": {
+      "types": "./dist/server/auth.d.ts",
+      "import": "./dist/server/auth.js"
+    },
+    "./server/middleware": {
+      "types": "./dist/server/middleware.d.ts",
+      "import": "./dist/server/middleware.js"
+    },
+    "./server/api-router": {
+      "types": "./dist/server/api-router.d.ts",
+      "import": "./dist/server/api-router.js"
+    },
+    "./server/wasm": {
+      "types": "./dist/server/wasm.d.ts",
+      "import": "./dist/server/wasm.js"
     },
     "./package.json": "./package.json"
   },
@@ -107,29 +110,25 @@
     "baraqex": "./bin/baraqex.js"
   },
   "scripts": {
-    "build": "npm run clean && npm run build:esm && npm run build:types",
-    "build:types": "tsc --emitDeclarationOnly",
-    "build:esm": "node build.mjs",
+    "build": "npm run clean && node build.mjs",
     "clean": "rimraf dist",
     "test": "jest",
-    "test:unit": "jest tests/server --coverage",
+    "test:unit": "jest tests/server tests/core tests/client --coverage",
     "test:integration": "jest tests/server/integration.test.ts",
     "test:coverage": "jest --coverage",
     "test:coverage:report": "jest --coverage && start coverage/lcov-report/index.html",
     "test:watch": "jest --watch",
     "test:benchmarks": "jest benchmarks --verbose",
-    "test:ci": "jest --coverage --ci --reporters=default --reporters=jest-junit",
-    "lint": "eslint src --ext .ts,.tsx",
-    "lint:fix": "eslint src --ext .ts,.tsx --fix",
+    "test:ci": "jest --coverage --ci",
     "typecheck": "tsc --noEmit",
     "dev": "tsc --watch",
-    "prepublishOnly": "npm run test && npm run build",
+    "prepublishOnly": "npm run verify",
     "prepare": "npm run build",
-    "release": "npm run test && npm run build && npm publish",
-    "release:beta": "npm run test && npm run build && npm publish --tag beta",
-    "docs": "typedoc --out docs src/index.ts",
-    "size": "size-limit",
-    "benchmark": "jest benchmarks --verbose"
+    "release": "npm run verify && npm publish",
+    "release:beta": "npm run verify && npm publish --tag beta",
+    "benchmark": "jest benchmarks --verbose",
+    "smoke": "node scripts/smoke-pack.mjs",
+    "verify": "npm run typecheck && npm test && npm run build && npm run smoke"
   },
   "keywords": [
     "baraqex",

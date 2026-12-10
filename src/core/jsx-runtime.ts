@@ -6,7 +6,7 @@
  */
 
 import { VNode } from './types.js';
-import { prepareRender, finishRender, setRenderCallback, getCurrentRoot } from './hooks.js';
+import { prepareComponentRender, finishRender, setRenderCallback, getCurrentRoot } from './hooks.js';
 
 const isBrowser = typeof document !== 'undefined';
 
@@ -75,11 +75,20 @@ function createTextNode(text: string): Text {
 }
 
 /**
+ * Marker used by applyProps and the reconciler to remember the last props
+ * applied to an element, so event listeners and attributes can be updated
+ * in place without double-registering.
+ */
+export const PREV_PROPS = Symbol('baraqex:prevProps');
+
+/**
  * Apply props to a real DOM element
  */
 export function applyProps(element: HTMLElement, props: Record<string, any>): void {
+  const tracked: Record<string, any> = {};
   for (const [key, value] of Object.entries(props)) {
     if (key === 'children') continue;
+    tracked[key] = value;
 
     if (key === 'className') {
       element.setAttribute('class', String(value));
@@ -106,6 +115,7 @@ export function applyProps(element: HTMLElement, props: Record<string, any>): vo
       }
     }
   }
+  (element as any)[PREV_PROPS] = tracked;
 }
 
 /**
@@ -146,7 +156,7 @@ export async function createElement(vnode: VNode | any): Promise<Node> {
       }
 
       const root = getCurrentRoot() ?? undefined;
-      const renderId = prepareRender(root);
+      prepareComponentRender(root, type as Function);
       try {
         const result = type(props || {});
         return await createElement(result);

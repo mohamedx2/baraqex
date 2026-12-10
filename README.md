@@ -65,6 +65,32 @@ npm run dev
 npm install baraqex
 ```
 
+### Configure JSX
+
+Use the automatic runtime in `tsconfig.json` (or the equivalent esbuild/Vite/Babel option):
+
+```json
+{
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "jsxImportSource": "baraqex"
+  }
+}
+```
+
+### Entry Points
+
+| Import | Contents |
+| --- | --- |
+| `baraqex` | Everything universal: components, hooks, renderer, SSR, router, store, forms |
+| `baraqex/hooks` · `/router` · `/store` · `/forms` | Focused subsets (same runtime as `baraqex`) |
+| `baraqex/jsx-runtime` · `/jsx-dev-runtime` | Automatic JSX runtime |
+| `baraqex/wasm` | Browser Go/WASM loader |
+| `baraqex/server` | Express-based server, SSR, API routing |
+| `baraqex/server/database` · `/auth` · `/middleware` · `/api-router` · `/wasm` | Individual server modules |
+
+ESM and CommonJS (`require('baraqex')`) are both supported.
+
 ---
 
 ## 📖 Basic Usage

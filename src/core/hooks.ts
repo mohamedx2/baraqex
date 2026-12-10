@@ -21,7 +21,8 @@ export interface ComponentState {
 
 export interface RootState {
   id: number;
-  components: Map<number, ComponentState>;
+  components: Map<number | string, ComponentState>;
+  componentOrds: Map<Function, number>;
   nextComponentId: number;
   renderCallback: ((element: any, container: HTMLElement) => Promise<void>) | null;
   container: HTMLElement | null;
@@ -34,6 +35,7 @@ export function createRootState(): RootState {
   return {
     id: ++rootIdCounter,
     components: new Map(),
+    componentOrds: new Map(),
     nextComponentId: 0,
     renderCallback: null,
     container: null,
@@ -46,7 +48,7 @@ export function createRootState(): RootState {
 // ---------------------------------------------------------------------------
 
 let currentRoot: RootState | null = null;
-let currentComponentId: number | null = null;
+let currentComponentId: number | string | null = null;
 let hookIndex = 0;
 
 const isServer = typeof window === 'undefined';
@@ -55,7 +57,7 @@ const isServer = typeof window === 'undefined';
 // Render lifecycle helpers
 // ---------------------------------------------------------------------------
 
-export function prepareRender(root?: RootState, componentId?: number): number {
+export function prepareRender(root?: RootState, componentId?: number): number | string {
   if (root) {
     currentRoot = root;
   }
@@ -71,18 +73,53 @@ export function prepareRender(root?: RootState, componentId?: number): number {
 /**
  * Begin a top-level render/hydrate pass.
  *
- * Resets the component-id counter so the function components encountered in
- * this pass receive the same ids as in the previous pass (deterministic tree
- * shape). This is what makes hook state (useState/useEffect) persist across
- * re-renders. Without the reset every pass allocates fresh ids, hook state is
- * lost, and any effect that calls setState triggers an infinite re-render
- * loop.
+ * Resets the per-pass counters so the function components encountered in this
+ * pass receive the same ids as in the previous pass. This is what makes hook
+ * state (useState/useEffect) persist across re-renders. Without the reset
+ * every pass allocates fresh ids, hook state is lost, and any effect that
+ * calls setState triggers an infinite re-render loop.
  */
-export function beginRenderPass(root?: RootState): number {
+export function beginRenderPass(root?: RootState): number | string {
   if (root) {
     root.nextComponentId = 0;
+    root.componentOrds.clear();
   }
   return prepareRender(root);
+}
+
+/**
+ * Enter a function component during a render/hydrate pass and return a stable
+ * component id.
+ *
+ * The id is derived from the component function itself plus how many times it
+ * has already been entered during this pass — NOT from its tree position. That
+ * way hook state survives page-to-page navigation (the tree shape changes but
+ * each component function keeps its own state) and repeated renders while
+ * still supporting multiple instances of the same component (keyed by
+ * occurrence order, in line with the rules of hooks).
+ */
+let functionIdCounter = 0;
+const functionIds = new WeakMap<Function, number>();
+
+export function prepareComponentRender(root: RootState | undefined, type: Function): string {
+  const r = root ?? currentRoot;
+  if (!r) {
+    currentComponentId = null;
+    hookIndex = 0;
+    return '';
+  }
+  currentRoot = r;
+  let fid = functionIds.get(type);
+  if (fid === undefined) {
+    fid = ++functionIdCounter;
+    functionIds.set(type, fid);
+  }
+  const ordinal = r.componentOrds.get(type) ?? 0;
+  r.componentOrds.set(type, ordinal + 1);
+  const id = String(fid) + ':' + String(ordinal);
+  currentComponentId = id;
+  hookIndex = 0;
+  return id;
 }
 
 export function finishRender(): void {
@@ -97,7 +134,7 @@ export function setCurrentRoot(root: RootState | null): void {
   currentRoot = root;
 }
 
-export function getComponentState(root: RootState, compId: number): ComponentState {
+export function getComponentState(root: RootState, compId: number | string): ComponentState {
   let state = root.components.get(compId);
   if (!state) {
     state = { states: [], effects: [], memos: [], refs: [] };
@@ -121,7 +158,7 @@ export function setRenderCallback(
   currentRoot.container = container;
 }
 
-export function getCurrentRender(): number {
+export function getCurrentRender(): number | string {
   return currentComponentId || 0;
 }
 
@@ -350,7 +387,7 @@ export function useId(): string {
 /**
  * Cleanup all hook state for a component within a root
  */
-export function cleanupHooks(root: RootState, compId: number): void {
+export function cleanupHooks(root: RootState, compId: number | string): void {
   const compState = root.components.get(compId);
   if (compState) {
     compState.effects.forEach(effect => {

@@ -5,6 +5,7 @@
 
 // Re-export everything from core for browser usage (standalone, no external dependencies)
 export * from './core/index.js';
+import { escapeHtml } from './core/utils.js';
 
 // Export WASM functionality (browser-only functions)
 export { loadGoWasm, callWasmFunction, isWasmReady, getWasmFunctions, useGoWasm } from './wasm.js';
@@ -33,7 +34,7 @@ export const generateToken = (length: number = 32) => {
 
 // Browser-safe template utilities
 export const generateDocument = (content: string, options: any = {}) => 
-  `<!DOCTYPE html><html><head><title>${options.title || 'App'}</title></head><body>${content}</body></html>`;
+  `<!DOCTYPE html><html><head><title>${escapeHtml(String(options.title || 'App'))}</title></head><body>${content}</body></html>`;
 
 export const generateErrorPage = (code: number, message: string) => 
   `<div>Error ${code}: ${message}</div>`;
@@ -41,55 +42,49 @@ export const generateErrorPage = (code: number, message: string) =>
 export const generateLoadingPage = (message: string = 'Loading...') => 
   `<div>${message}</div>`;
 
-// Simple renderToString for browser compatibility
-export const renderToString = (component: any): string => {
-  try {
-    if (typeof component === 'function') {
-      const result = component();
-      return typeof result === 'string' ? result : String(result || '');
-    }
-    return String(component || '');
-  } catch (error) {
-    return '<div>Error rendering component</div>';
-  }
-};
+// ---------------------------------------------------------------------------
+// Server-only APIs
+//
+// The browser bundle keeps the same export names as the main entry so that
+// isomorphic code imports cleanly, but calling (or constructing) any of these
+// fails with an explanation instead of "null is not a function".
+// ---------------------------------------------------------------------------
 
-// Stub server functions for browser (they will throw if called)
-export const createServer = () => {
-  throw new Error('createServer is not available in browser environment');
-};
+function serverOnly(name: string): any {
+  const fail = function (): never {
+    throw new Error(
+      `[baraqex] ${name} is server-only and cannot be used in the browser. ` +
+        `Import it from 'baraqex/server' in Node.js code.`
+    );
+  };
+  Object.defineProperty(fail, 'name', { value: name });
+  return fail;
+}
 
-export const createDevServer = () => {
-  throw new Error('createDevServer is not available in browser environment');
-};
+export const createServer = serverOnly('createServer');
+export const createDevServer = serverOnly('createDevServer');
+export const createProductionServer = serverOnly('createProductionServer');
+export const BaraqexServer = serverOnly('BaraqexServer');
+export const Database = serverOnly('Database');
+export const AuthService = serverOnly('AuthService');
+export const ApiRouter = serverOnly('ApiRouter');
+export const requestLogger = serverOnly('requestLogger');
+export const errorHandler = serverOnly('errorHandler');
+export const notFoundHandler = serverOnly('notFoundHandler');
+export const rateLimit = serverOnly('rateLimit');
+export const initNodeWasm = serverOnly('initNodeWasm');
+export const loadGoWasmFromFile = serverOnly('loadGoWasmFromFile');
+export const hashString = serverOnly('hashString');
+export const getPagination = serverOnly('getPagination');
+export const sendSuccess = serverOnly('sendSuccess');
+export const sendError = serverOnly('sendError');
+export const validateFields = serverOnly('validateFields');
+export const validateFileUpload = serverOnly('validateFileUpload');
+export const getEnvironmentInfo = serverOnly('getEnvironmentInfo');
+export const isDirectoryEmpty = serverOnly('isDirectoryEmpty');
+export const ensureDirectory = serverOnly('ensureDirectory');
+export const writeJsonFile = serverOnly('writeJsonFile');
+export const readJsonFile = serverOnly('readJsonFile');
+export const baraqexRenderToString = serverOnly('baraqexRenderToString');
+export const renderComponent = serverOnly('renderComponent');
 
-export const createProductionServer = () => {
-  throw new Error('createProductionServer is not available in browser environment');
-};
-
-// Export null stubs for server-only functionality
-export const BaraqexServer = null;
-export const Database = null;
-export const AuthService = null;
-export const ApiRouter = null;
-export const requestLogger = null;
-export const errorHandler = null;
-export const notFoundHandler = null;
-export const rateLimit = null;
-export const initNodeWasm = null;
-export const loadGoWasmFromFile = null;
-export const hashString = null;
-export const getPagination = null;
-export const sendSuccess = null;
-export const sendError = null;
-export const validateFields = null;
-export const validateFileUpload = null;
-export const getEnvironmentInfo = null;
-export const isDirectoryEmpty = null;
-export const ensureDirectory = null;
-export const writeJsonFile = null;
-export const readJsonFile = null;
-export const baraqexRenderToString = null;
-export const renderComponent = null;
-
-// Debug log removed — use build.mjs or the CLI to verify the build.

@@ -56,20 +56,24 @@ export function createStore<S>(
     listeners.forEach(listener => listener());
   };
   
-  // Apply middlewares
-  if (middlewares.length > 0) {
-    const store = { getState, dispatch, subscribe, replaceReducer: () => {} };
-    const chain = middlewares.map(middleware => middleware(store as Store<S>));
-    dispatch = chain.reduceRight(
-      (next, middleware) => middleware(next),
-      dispatch
-    );
-  }
-  
   const replaceReducer = (nextReducer: Reducer<S>) => {
     currentReducer = nextReducer;
+    dispatch({ type: '@@REPLACE' });
   };
-  
+
+  // Apply middlewares. The store handed to middleware dispatches through the
+  // FULL chain (like Redux), so a thunk that dispatches still hits logger etc.
+  if (middlewares.length > 0) {
+    const middlewareApi: Store<S> = {
+      getState,
+      dispatch: (action: Action) => dispatch(action),
+      subscribe,
+      replaceReducer: (next: Reducer<S>) => replaceReducer(next),
+    };
+    const chain = middlewares.map(middleware => middleware(middlewareApi));
+    dispatch = chain.reduceRight((next, middleware) => middleware(next), dispatch);
+  }
+
   // Dispatch init action
   dispatch({ type: '@@INIT' });
   

@@ -7,6 +7,9 @@ import { prepareRender, finishRender } from './hooks.js';
 
 type Component = (props: any) => any;
 
+// Attribute names allowed in SSR output (HTML spec "attribute name" subset)
+const VALID_ATTR_NAME = /^[a-zA-Z_:][a-zA-Z0-9_:.\-]*$/;
+
 // Self-closing HTML tags
 const VOID_ELEMENTS = new Set([
   'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
@@ -109,6 +112,9 @@ function renderNodeToString(vnode: VNode | string | number | boolean | null | un
         
         // Skip event handlers
         if (attrName.startsWith('on') && typeof value === 'function') continue;
+
+        // Never emit attribute names that could break out of the tag
+        if (!VALID_ATTR_NAME.test(attrName)) continue;
         
         // Handle style object
         if (attrName === 'style' && typeof value === 'object') {
