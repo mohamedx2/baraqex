@@ -5,6 +5,41 @@ All notable changes to Baraqex will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- **Broken package exports.** `baraqex/hooks`, `/router`, `/store`, `/forms`,
+  `/jsx-runtime`, `/server/database`, `/server/auth`, `/server/middleware`,
+  `/server/api-router`, `/server/wasm` and the CommonJS `require` entry pointed
+  at files the build never produced. All entry points are now built, and the
+  build fails if any `exports` target is missing.
+- **Automatic JSX runtime.** Added `baraqex/jsx-runtime` and
+  `baraqex/jsx-dev-runtime` with the `jsx(type, props, key)` signature, so
+  `"jsxImportSource": "baraqex"` works (keys are no longer treated as children).
+- Subpath entries share one runtime (code-split chunks), so hook state is shared
+  between `baraqex` and `baraqex/hooks`.
+- Hook state is keyed by component function + occurrence, so state no longer
+  leaks between pages on navigation.
+- Store middleware now receives a `dispatch` that runs through the whole
+  middleware chain (thunks that dispatch hit `logger` etc.), and
+  `replaceReducer` works from middleware.
+- `patterns.url` no longer has catastrophic backtracking (ReDoS);
+  `patterns.password` now accepts symbols.
+- SSR drops invalid attribute names instead of writing them into the HTML.
+- Browser build: `renderToString` is the real renderer (it was a stub that
+  printed `[object Object]`), and server-only exports throw a clear error
+  instead of being `null`.
+
+### Added
+- `npm run verify` (typecheck, tests, build, packed-consumer smoke test) and
+  `npm run smoke`, which installs the packed tarball and imports every entry
+  point via ESM and CJS.
+- Core test suites: SSR, JSX runtime, store, form patterns.
+- CI runs typecheck, tests, build and smoke test on Node 18, 20 and 22.
+
+### Removed
+- `lint`, `lint:fix`, `docs` and `size` scripts, whose tools were not installed.
+
 ## [2.0.9] - 2026-10-09
 
 ### Fixed

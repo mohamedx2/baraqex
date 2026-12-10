@@ -1,223 +1,124 @@
+/**
+ * Baraqex build.
+ *
+ * - Client/universal entries are built in ONE esbuild pass with code splitting,
+ *   so `baraqex`, `baraqex/hooks`, `baraqex/router`, ... share a single copy of
+ *   the core runtime (hook state, current root, context). Building them
+ *   separately would give each subpath its own hook state and break apps that
+ *   mix imports.
+ * - Server entries are built the same way into dist/server.
+ * - A CommonJS bundle of the main entry backs the `require` export condition.
+ * - Every path referenced from package.json "exports" is verified at the end,
+ *   so a missing file fails the build instead of failing for users.
+ */
 import { build } from 'esbuild';
-import { writeFileSync, mkdirSync, copyFileSync, existsSync } from 'fs';
-import { resolve, dirname } from 'path';
 import { execSync } from 'child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 
-// Build configurations
-const baseConfig = {
+const common = {
   bundle: true,
-  format: 'esm',
-  target: 'es2020',
   sourcemap: true,
   minify: false,
-  platform: 'neutral'
+  target: 'es2020',
+  // Dependencies and Node built-ins are resolved by the consumer, never inlined.
+  packages: 'external',
+  define: { global: 'globalThis' },
+  logLevel: 'warning',
 };
 
-// Browser build - excludes all server dependencies
-const browserConfig = {
-  ...baseConfig,
-  entryPoints: ['src/browser.ts'],
-  outfile: 'dist/browser.js',
-  platform: 'browser',
-  external: [
-    // Node.js built-ins - exclude completely from browser build
-    'crypto', 'fs', 'path', 'http', 'https', 'net', 'os', 'child_process',
-    'cluster', 'stream', 'util', 'events', 'url', 'querystring', 'buffer',
-    'timers', 'zlib', 'tty', 'constants', 'vm', 'dns', 'domain', 'inspector',
-    'module', 'perf_hooks', 'readline', 'repl', 'tls', 'worker_threads',
-    // Server dependencies
-    'express', 'cors', 'mongodb', 'mysql2', 'pg', 'bcryptjs', 'jsonwebtoken',
-    'etag', 'cookie-signature', 'cookie-parser', 'body-parser', 'helmet'
-  ],
-  define: {
-    'process.env.NODE_ENV': '"production"',
-    'global': 'globalThis'
-  }
+const clientEntries = {
+  index: 'src/index.ts',
+  browser: 'src/browser.ts',
+  wasm: 'src/wasm.ts',
+  'jsx-runtime': 'src/jsx-runtime.ts',
+  'jsx-dev-runtime': 'src/jsx-dev-runtime.ts',
+  hooks: 'src/hooks.ts',
+  router: 'src/router.ts',
+  store: 'src/store.ts',
+  forms: 'src/forms.ts',
 };
 
-// Server build - includes all dependencies
-const serverConfig = {
-  ...baseConfig,
-  entryPoints: ['src/server/index.ts'],
-  outdir: 'dist/server',
-  platform: 'node',
-  external: [
-    // Keep Node.js built-ins as external
-    'crypto', 'fs', 'path', 'http', 'https', 'net', 'os', 'child_process',
-    'cluster', 'stream', 'util', 'events', 'url', 'querystring', 'buffer',
-    'timers', 'zlib', 'tty', 'constants', 'vm', 'dns', 'domain', 'inspector',
-    'module', 'perf_hooks', 'readline', 'repl', 'tls', 'worker_threads',
-    // Server dependencies that should be provided by the user
-    'express', 'cors', 'mongodb', 'mysql2', 'pg', 'bcryptjs', 'jsonwebtoken'
-  ]
+const serverEntries = {
+  index: 'src/server/index.ts',
+  database: 'src/server/database.ts',
+  auth: 'src/server/auth.ts',
+  middleware: 'src/server/middleware.ts',
+  'api-router': 'src/server/api-router.ts',
+  wasm: 'src/server/wasm.ts',
 };
 
-// WASM build - browser compatible
-const wasmConfig = {
-  ...baseConfig,
-  entryPoints: ['src/wasm.ts'],
-  outfile: 'dist/wasm.js',
-  platform: 'browser',
-  external: [
-    // Exclude server dependencies
-    'express', 'cors', 'mongodb', 'mysql2', 'pg', 'bcryptjs', 'jsonwebtoken',
-    'crypto', 'fs', 'path', 'http', 'https'
-  ]
-};
-
-// Main entry build - conditional loading
-const mainConfig = {
-  ...baseConfig,
-  entryPoints: ['src/index.ts'],
-  outfile: 'dist/index.js',
-  platform: 'neutral',
-  external: [
-    // All server dependencies are external
-    'express', 'cors', 'mongodb', 'mysql2', 'pg', 'bcryptjs', 'jsonwebtoken',
-    // Node.js built-ins
-    'crypto', 'fs', 'path', 'http', 'https', 'net', 'os', 'child_process',
-    'cluster', 'stream', 'util', 'events', 'url', 'querystring', 'buffer',
-    'timers', 'zlib', 'tty', 'constants', 'vm', 'dns', 'domain', 'inspector',
-    'module', 'perf_hooks', 'readline', 'repl', 'tls', 'worker_threads'
-  ],
-  define: {
-    'global': 'globalThis'
-  }
-};
-
-async function buildAll() {
-  try {
-    console.log('🧹 Cleaning dist directory...');
-    
-    console.log('📝 Generating TypeScript declarations...');
-    // Generate TypeScript declarations first
-    try {
-      execSync('npx tsc --emitDeclarationOnly', { stdio: 'inherit' });
-      console.log('✅ TypeScript declarations generated');
-    } catch (error) {
-      console.error('❌ TypeScript declaration generation failed:', error.message);
-      process.exit(1);
-    }
-
-    console.log('🔨 Building browser bundle...');
-    await build(browserConfig);
-    console.log('✅ Browser bundle built');
-
-    console.log('🔨 Building server bundle...');
-    await build(serverConfig);
-    console.log('✅ Server bundle built');
-
-    console.log('🔨 Building WASM bundle...');
-    await build(wasmConfig);
-    console.log('✅ WASM bundle built');
-
-    console.log('🔨 Building main entry...');
-    await build(mainConfig);
-    console.log('✅ Main entry built');
-
-    // Create package.json files for different entry points
-    createPackageJsonFiles();
-    
-    // Fix declaration file mappings
-    fixDeclarationFiles();
-
-    console.log('🎉 All builds completed successfully!');
-  } catch (error) {
-    console.error('❌ Build failed:', error);
-    process.exit(1);
-  }
+function step(label, fn) {
+  return async () => {
+    process.stdout.write(`• ${label}... `);
+    const start = Date.now();
+    await fn();
+    console.log(`done (${Date.now() - start} ms)`);
+  };
 }
 
-function createPackageJsonFiles() {
-  // Ensure dist directory exists
-  try {
-    mkdirSync('dist', { recursive: true });
-  } catch (error) {
-    // Directory might already exist
-  }
-
-  // Create browser package.json
-  const browserPackage = {
-    type: 'module',
-    sideEffects: false
-  };
-  writeFileSync('dist/browser.package.json', JSON.stringify(browserPackage, null, 2));
-
-  // Ensure server directory exists
-  try {
+const steps = [
+  step('Type declarations', () => {
+    execSync('npx tsc --emitDeclarationOnly', { stdio: 'inherit' });
+  }),
+  step('Client + universal bundles (ESM, shared chunks)', () =>
+    build({
+      ...common,
+      entryPoints: clientEntries,
+      outdir: 'dist',
+      format: 'esm',
+      platform: 'neutral',
+      splitting: true,
+      chunkNames: 'chunks/[name]-[hash]',
+    })
+  ),
+  step('Server bundles (ESM, Node)', () =>
+    build({
+      ...common,
+      entryPoints: serverEntries,
+      outdir: 'dist/server',
+      format: 'esm',
+      platform: 'node',
+      splitting: true,
+      chunkNames: 'chunks/[name]-[hash]',
+    })
+  ),
+  step('CommonJS bundle', () =>
+    build({
+      ...common,
+      entryPoints: ['src/index.ts'],
+      outfile: 'dist/index.cjs',
+      format: 'cjs',
+      platform: 'node',
+    })
+  ),
+  step('Package metadata', () => {
     mkdirSync('dist/server', { recursive: true });
-  } catch (error) {
-    // Directory might already exist
-  }
+    writeFileSync('dist/server/package.json', JSON.stringify({ type: 'module', sideEffects: false }, null, 2));
+  }),
+  step('Verify package.json exports', verifyExports),
+];
 
-  // Create server package.json
-  const serverPackage = {
-    type: 'module',
-    sideEffects: false
-  };
-  writeFileSync('dist/server/package.json', JSON.stringify(serverPackage, null, 2));
+function collectTargets(node, out = []) {
+  if (typeof node === 'string') out.push(node);
+  else if (node && typeof node === 'object') Object.values(node).forEach(v => collectTargets(v, out));
+  return out;
 }
 
-function fixDeclarationFiles() {
-  // Copy browser.d.ts to match the browser.js output
-  if (existsSync('dist/browser.d.ts')) {
-    console.log('✅ Browser declaration file exists');
-  } else {
-    console.warn('⚠️ Browser declaration file not found, creating fallback...');
-    // Create a fallback declaration file
-    const browserDeclaration = `export * from './core/index.js';
-export { loadGoWasm, callWasmFunction, isWasmReady, getWasmFunctions, useGoWasm } from './wasm';
-export type { GoWasmOptions, GoWasmInstance } from './wasm';
-export { generateDocument, generateErrorPage, generateLoadingPage } from './server/templates';
-export function renderToString(content: any): string;
-export function generateToken(length?: number): string;
-export function safeJsonParse<T>(json: string, fallback: T): T;
-export const isBrowser: boolean;
-export const isNode: boolean;
-`;
-    writeFileSync('dist/browser.d.ts', browserDeclaration);
-  }
-  
-  // Ensure WASM declarations exist
-  if (!existsSync('dist/wasm.d.ts')) {
-    console.warn('⚠️ WASM declaration file not found, creating fallback...');
-    const wasmDeclaration = `export interface GoWasmOptions {
-  debug?: boolean;
-  goWasmPath?: string;
-  importObject?: any;
-  onLoad?: (instance: GoWasmInstance) => void;
-}
-
-export interface GoWasmInstance {
-  instance: WebAssembly.Instance;
-  module: WebAssembly.Module;
-  exports: WebAssembly.Exports;
-  functions: Record<string, Function>;
-}
-
-export function loadGoWasm(wasmUrl: string, options?: GoWasmOptions): Promise<GoWasmInstance>;
-export function callWasmFunction(funcName: string, ...args: any[]): any;
-export function isWasmReady(): boolean;
-export function getWasmFunctions(): string[];
-export function useGoWasm(wasmUrl: string, options?: GoWasmOptions): {
-  loadWasm: () => Promise<GoWasmInstance>;
-  callFunction: typeof callWasmFunction;
-  isReady: typeof isWasmReady;
-  getFunctions: typeof getWasmFunctions;
-};
-
-declare global {
-  interface Window {
-    Go: new () => {
-      importObject: any;
-      run: (instance: WebAssembly.Instance) => void;
-    };
-    [key: string]: any;
-  }
-}
-`;
-    writeFileSync('dist/wasm.d.ts', wasmDeclaration);
+function verifyExports() {
+  const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+  const missing = collectTargets(pkg.exports)
+    .filter(p => p.startsWith('./dist/'))
+    .filter(p => !existsSync(p));
+  if (missing.length) {
+    throw new Error(`package.json exports point to missing files:\n  ${missing.join('\n  ')}`);
   }
 }
 
-buildAll();
+try {
+  console.log('Building baraqex\n');
+  for (const run of steps) await run();
+  console.log('\nBuild complete.');
+} catch (error) {
+  console.error('\nBuild failed:', error.message ?? error);
+  process.exit(1);
+}

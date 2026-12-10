@@ -393,10 +393,10 @@ export function useField<T = any>(
 export const patterns = {
   email: /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i,
   phone: /^\+?[1-9]\d{1,14}$/,
-  url: /^(https?:\/\/)?([\da-z\.-]+)\.([a-z\.]{2,6})([\/\w \.-]*)*\/?$/,
+  url: /^(https?:\/\/)?[\da-z-]+(\.[\da-z-]+)*\.[a-z]{2,}(:\d{1,5})?(\/[^\s]*)?$/i,
   alphanumeric: /^[a-zA-Z0-9]+$/,
   numeric: /^\d+$/,
-  password: /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)[a-zA-Z\d]{8,}$/
+  password: /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)\S{8,}$/
 };
 
 export default {
