@@ -15,7 +15,15 @@ import { fileURLToPath } from 'url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const dir = mkdtempSync(join(tmpdir(), 'baraqex-smoke-'));
-const run = (cmd, cwd = dir) => execSync(cmd, { cwd, stdio: ['ignore', 'pipe', 'inherit'] }).toString();
+const run = (cmd, cwd = dir) => {
+  try {
+    return execSync(cmd, { cwd, stdio: ['ignore', 'pipe', 'inherit'] }).toString();
+  } catch (error) {
+    // show what the failing command printed (stdout is captured, not inherited)
+    if (error.stdout) process.stderr.write(error.stdout.toString());
+    throw error;
+  }
+};
 
 try {
   run(`npm pack --ignore-scripts --pack-destination "${dir}"`, root);
@@ -84,6 +92,31 @@ try {
 
   copyFileSync(join(root, 'scripts', 'smoke-pages.mjs'), join(dir, 'pages-check.mjs'));
   process.stdout.write(run('node pages-check.mjs'));
+
+  // CLI: scaffold the default template from the packed package and drive every project command
+  const cli = `node "${join(dir, 'node_modules', 'baraqex', 'bin', 'baraqex.js')}"`;
+  run(`${cli} create app -y`);
+  const app = join(dir, 'app');
+  run(`npm install ../${tarball} --no-audit --no-fund --ignore-scripts`, app);
+  run(`${cli} add:page contact --ssr`, app);
+  run(`${cli} add:page "docs/[...path]" --static`, app);
+  run(`${cli} add:api "users/[id]" -m get,put,delete`, app);
+  run(`${cli} add:component NavBar --effect`, app);
+  const routes = JSON.parse(run(`${cli} routes --json`, app));
+  const need = ['/', '/about', '/contact', '/docs/[...path]'];
+  for (const r of need) if (!routes.pages.some(p => p.route === r)) throw new Error(`routes: missing ${r}`);
+  const users = routes.api.find(a => a.route === '/api/users/:id');
+  if (!users || users.methods.join() !== 'get,put,delete') throw new Error('routes: /api/users/:id methods wrong ' + JSON.stringify(users));
+  run(`${cli} build`, app);
+  run(`${cli} doctor`, app); // exits 1 on problems
+  const sizes = JSON.parse(run(`${cli} analyze --json`, app));
+  if (!sizes.client.some(f => f.file === 'client.js') || !(sizes.total.gzip > 0)) throw new Error('analyze: no client bundle');
+  const b = JSON.parse(run(`${cli} bench --json -c 50 -i 3`, app));
+  if (!(b.renderToString.mean > 0) || !(b.htmlBytes > 0)) throw new Error('bench: no measurement');
+  run(`${cli} export`, app);
+  for (const f of ['about/index.html', 'docs/example/index.html', '404.html']) readFileSync(join(app, 'out', f));
+  run('node --test test/app.test.mjs', app);
+  console.log('✓ CLI: create, add:page/api/component, routes, build, doctor, analyze, bench, export and the app tests OK');
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

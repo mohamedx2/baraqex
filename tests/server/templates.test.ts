@@ -138,3 +138,14 @@ describe('Server Templates', () => {
     });
   });
 });
+
+import * as main from '../../src/index.js';
+import * as server from '../../src/server/templates.js';
+
+describe('main entry document helpers', () => {
+  it('are the real implementations, not simplified stubs', () => {
+    expect(main.generateDocument).toBe(server.generateDocument);
+    expect(main.generateErrorPage).toBe(server.generateErrorPage);
+    expect(main.generateDocument('<p/>', { title: 'T', description: 'D' })).toContain('<meta name="description" content="D">');
+  });
+});

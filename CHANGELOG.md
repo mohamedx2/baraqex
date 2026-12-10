@@ -5,6 +5,32 @@ All notable changes to Baraqex will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `<ErrorBoundary fallback onError>`: catches render errors in SSR, `render()` and `hydrate()`.
+- `renderToStream` now streams in chunks while rendering (`chunkSize` option) instead of
+  yielding the whole page once.
+- `renderToStringWithData(vnode, data)` returns the data and a safe `__APP_DATA__` script tag
+  (it used to return `data: {}`).
+- CLI: real `add:page` and `add:api` generators (they only printed a message before),
+  `routes`, `doctor`, `analyze`, `bench` and `info` commands, `create -y/--install`.
+- New default `app` template (SSR pages, API routes, tests, Docker).
+
+### Changed
+- `generateDocument`/`generateErrorPage`/`generateLoadingPage` from `baraqex` are now the full
+  implementations from `baraqex/server`, not simplified copies.
+- Render errors without a boundary now throw from `renderToString`, so servers answer 500
+  instead of sending a page with an HTML comment.
+- `create` reads the template list and descriptions from the templates themselves and checks
+  Node against `engines`.
+- `add:component` generates code without React types, PropTypes or unused imports.
+
+### Removed
+- Simulated reports in `dev:tools` (fixed "performance", "quality", "config" and benchmark
+  numbers that were never measured); the menu now runs the real tools.
+- Unmeasured performance table and nonexistent commands from the README.
+
 ## [2.1.0] - 2026-12-10
 
 ### Added

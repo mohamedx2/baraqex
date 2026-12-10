@@ -93,6 +93,8 @@
     "README.md",
     "LICENSE",
     "CHANGELOG.md",
+    "templates/app/",
+    "!templates/**/.baraqex/",
     "templates/basic-app/",
     "templates/fullstack-template/",
     "templates/fullstack-app/",

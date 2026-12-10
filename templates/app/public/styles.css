@@ -1,0 +1,20 @@
+:root { --accent: #4f46e5; --muted: #6b7280; --bg: #f9fafb; --card: #fff; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: #111827; }
+a { color: var(--accent); }
+.nav { display: flex; justify-content: space-between; align-items: center; padding: 1rem 2rem; background: var(--card); border-bottom: 3px solid var(--accent); }
+.nav nav a { margin-left: 1.25rem; text-decoration: none; }
+.brand { font-weight: 700; text-decoration: none; color: inherit; }
+.container { max-width: 42rem; margin: 2rem auto; padding: 0 1rem; }
+.muted { color: var(--muted); }
+.error { color: #b91c1c; }
+form { display: flex; gap: .5rem; margin: 1rem 0; }
+input { flex: 1; padding: .6rem .8rem; border: 1px solid #d1d5db; border-radius: .5rem; font: inherit; }
+button { padding: .6rem 1rem; border: 0; border-radius: .5rem; background: var(--accent); color: #fff; font: inherit; cursor: pointer; }
+.tasks { list-style: none; padding: 0; }
+.tasks li { display: flex; align-items: center; gap: .75rem; padding: .75rem; background: var(--card); border-radius: .5rem; margin-bottom: .5rem; box-shadow: 0 1px 2px rgb(0 0 0 / .06); }
+.tasks li a { flex: 1; }
+.tasks li.done a { text-decoration: line-through; color: var(--muted); }
+.tasks .toggle, .tasks .delete { background: transparent; color: var(--accent); padding: .25rem .5rem; font-size: 1.1rem; }
+.tasks .delete { color: #b91c1c; }
+.footer { text-align: center; color: var(--muted); padding: 2rem; }

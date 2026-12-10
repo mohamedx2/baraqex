@@ -7,7 +7,8 @@
 
 // Core framework (universal — browser + Node.js)
 export * from './core/index.js';
-import { escapeHtml } from './core/utils.js';
+import { renderToString } from './core/server-renderer.js';
+import { jsx } from './core/jsx-runtime.js';
 
 // Type definitions (safe for all environments)
 export type { ServerConfig, User, DbConfig, MiddlewareFunction } from './server/types.js';
@@ -33,26 +34,13 @@ export const generateToken = (length: number = 32) => {
   return Array.from(array, b => b.toString(16).padStart(2, '0')).join('');
 };
 
-export const generateDocument = (content: string, options: any = {}) =>
-  `<!DOCTYPE html><html><head><title>${escapeHtml(String(options.title || 'App'))}</title></head><body>${content}</body></html>`;
+// HTML document helpers (same implementation as baraqex/server)
+export { generateDocument, generateErrorPage, generateLoadingPage, serializeJson } from './server/templates.js';
+export type { DocumentOptions } from './server/templates.js';
 
-export const generateErrorPage = (code: number, message: string) =>
-  `<div>Error ${code}: ${message}</div>`;
-
-export const generateLoadingPage = (message: string = 'Loading...') =>
-  `<div>${message}</div>`;
-
-export const fallbackRenderToString = (component: any): string => {
-  try {
-    if (typeof component === 'function') {
-      const result = component();
-      return typeof result === 'string' ? result : String(result || '');
-    }
-    return String(component || '');
-  } catch {
-    return '<div>Error rendering component</div>';
-  }
-};
+/** @deprecated Use renderToString(<Component />). Kept for backwards compatibility. */
+export const fallbackRenderToString = (component: any): string =>
+  typeof component === 'function' ? renderToString(jsx(component, {})) : renderToString(component);
 
 // ---------------------------------------------------------------------------
 // Server exports

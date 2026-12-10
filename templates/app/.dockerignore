@@ -1,0 +1,11 @@
+node_modules
+.baraqex
+out
+dist
+coverage
+.git
+.env
+.env.*
+npm-debug.log*
+Dockerfile
+docker-compose.yml

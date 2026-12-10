@@ -63,8 +63,13 @@ export {
 export {
   renderToString,
   renderToStringWithData,
-  renderToStream
+  renderToStream,
+  type RenderWithDataResult,
+  type StreamOptions
 } from './server-renderer.js';
+
+// Error boundaries
+export { ErrorBoundary, type ErrorBoundaryProps } from './error-boundary.js';
 
 // Virtual DOM Diffing
 export {

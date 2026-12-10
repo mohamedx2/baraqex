@@ -8,6 +8,7 @@
 
 import { createElement, applyProps, PREV_PROPS, Fragment } from './jsx-runtime.js';
 import { getProviderContext } from './context.js';
+import { getErrorBoundary, renderFallback } from './error-boundary.js';
 import {
   beginRenderPass,
   prepareRender,
@@ -75,6 +76,18 @@ async function flattenVnodes(vnodes: any, out: any[]): Promise<void> {
             if (children != null) await flattenVnodes(Array.isArray(children) ? children : [children], out);
           } finally {
             ctx._pop();
+          }
+          continue;
+        }
+
+        if (getErrorBoundary(type)) {
+          const mark = out.length;
+          try {
+            const children = props?.children;
+            if (children != null) await flattenVnodes(Array.isArray(children) ? children : [children], out);
+          } catch (error) {
+            out.length = mark; // drop partial output from the failed subtree
+            await flattenVnodes([renderFallback(props, error)], out);
           }
           continue;
         }
@@ -331,6 +344,16 @@ async function hydrateElement(vnode: any, nextElement: () => HTMLElement | null)
           return await hydrateElement(props?.children, nextElement);
         } finally {
           ctx._pop();
+        }
+      }
+
+      if (getErrorBoundary(type)) {
+        try {
+          return await hydrateElement(props?.children, nextElement);
+        } catch {
+          // DOM no longer matches what the children render: let hydrate() fall
+          // back to a full render, where the boundary shows its fallback.
+          return false;
         }
       }
 
