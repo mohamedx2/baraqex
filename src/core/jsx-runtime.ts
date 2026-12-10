@@ -8,6 +8,7 @@
 import { VNode } from './types.js';
 import { prepareComponentRender, finishRender, setRenderCallback, getCurrentRoot } from './hooks.js';
 import { getProviderContext } from './context.js';
+import { getErrorBoundary, renderFallback } from './error-boundary.js';
 
 const isBrowser = typeof document !== 'undefined';
 
@@ -166,6 +167,14 @@ export async function createElement(vnode: VNode | any): Promise<Node> {
         }
       }
 
+      if (getErrorBoundary(type)) {
+        try {
+          return await createElement(props?.children);
+        } catch (error) {
+          return createElement(renderFallback(props, error));
+        }
+      }
+
       const root = getCurrentRoot() ?? undefined;
       prepareComponentRender(root, type as Function);
       try {
@@ -233,6 +242,13 @@ export function createElementSync(vnode: VNode | any): Node {
           return createElementSync(props?.children);
         } finally {
           ctx._pop();
+        }
+      }
+      if (getErrorBoundary(type)) {
+        try {
+          return createElementSync(props?.children);
+        } catch (error) {
+          return createElementSync(renderFallback(props, error));
         }
       }
       const result = type(props || {});

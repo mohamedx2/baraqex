@@ -27,7 +27,7 @@ const fail = (msg) => {
   process.exit(1);
 };
 
-async function loadConfig(cwd = process.cwd()) {
+export async function loadConfig(cwd = process.cwd()) {
   const defaults = {
     srcDir: 'src',
     outDir: '.baraqex',
@@ -46,6 +46,10 @@ async function loadConfig(cwd = process.cwd()) {
     }
   }
   return defaults;
+}
+
+export function projectPaths(config, cwd = process.cwd()) {
+  return paths(config, cwd);
 }
 
 function paths(config, cwd = process.cwd()) {

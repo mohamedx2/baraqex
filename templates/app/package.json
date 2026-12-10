@@ -1,0 +1,27 @@
+{
+  "name": "baraqex-app",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Full-stack Baraqex app: SSR pages, API routes, static export and Docker.",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "dev": "baraqex dev",
+    "build": "baraqex build",
+    "start": "baraqex start",
+    "export": "baraqex export",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/",
+    "docker:build": "docker build -t baraqex-app .",
+    "docker:run": "docker run --rm -p 3000:3000 baraqex-app"
+  },
+  "dependencies": {
+    "baraqex": "^2.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.6.0"
+  }
+}

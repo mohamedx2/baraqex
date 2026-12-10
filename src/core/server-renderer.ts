@@ -1,10 +1,20 @@
 /**
- * Server-side rendering - converts virtual DOM to HTML strings
+ * Server-side rendering: virtual DOM → HTML.
+ *
+ * One generator walks the tree and yields HTML fragments in document order.
+ * `renderToString` joins them; `renderToStream` flushes them in chunks as the
+ * tree is rendered, so the first bytes reach the client before the whole
+ * page is done.
+ *
+ * Errors thrown by components propagate to the nearest <ErrorBoundary>, or
+ * out of the render call if there is none (so servers can answer 500 instead
+ * of sending a broken page with status 200).
  */
 
 import { VNode } from './types.js';
 import { prepareRender, finishRender } from './hooks.js';
 import { getProviderContext } from './context.js';
+import { getErrorBoundary, renderFallback } from './error-boundary.js';
 
 type Component = (props: any) => any;
 
@@ -18,169 +28,183 @@ const VOID_ELEMENTS = new Set([
 ]);
 
 /**
- * Renders a virtual DOM tree to an HTML string
+ * Render a virtual DOM tree to an HTML string.
  */
 export function renderToString(vnode: VNode | any): string {
-  // Reset hook state for this render
   prepareRender();
-  
   try {
-    // Render the tree to HTML
-    return renderNodeToString(vnode);
+    let html = '';
+    for (const chunk of renderChunks(vnode)) html += chunk;
+    return html;
   } finally {
-    // Clean up after rendering
     finishRender();
   }
 }
 
+export interface RenderWithDataResult<T> {
+  html: string;
+  data: T;
+  /** `<script id="__APP_DATA__" type="application/json">` tag with the data, safe to embed */
+  script: string;
+}
+
 /**
- * Renders to string with data for hydration
+ * Render to HTML and serialize `data` for client-side hydration.
+ * Read it back in the browser with
+ * `JSON.parse(document.getElementById('__APP_DATA__').textContent)`.
  */
-export function renderToStringWithData(vnode: VNode | any): { html: string; data: any } {
+export function renderToStringWithData<T = Record<string, unknown>>(
+  vnode: VNode | any,
+  data: T = {} as T
+): RenderWithDataResult<T> {
   const html = renderToString(vnode);
-  return { html, data: {} };
+  return {
+    html,
+    data,
+    script: `<script id="__APP_DATA__" type="application/json">${serializeForScript(data)}</script>`,
+  };
+}
+
+export interface StreamOptions {
+  /** Flush once this many characters are buffered (default 16 KB) */
+  chunkSize?: number;
 }
 
 /**
- * Stream rendering for large pages
+ * Stream rendering: yields HTML in chunks while the tree is being rendered.
+ *
+ *   for await (const chunk of renderToStream(<App />)) res.write(chunk);
  */
-export async function* renderToStream(vnode: VNode | any): AsyncGenerator<string> {
-  yield renderToString(vnode);
-}
-
-/**
- * Internal function to convert a virtual node to an HTML string
- */
-function renderNodeToString(vnode: VNode | string | number | boolean | null | undefined | any[]): string {
-  // Handle primitive values
-  if (vnode === null || vnode === undefined) return '';
-  if (typeof vnode === 'boolean') return '';
-  if (typeof vnode === 'number' || typeof vnode === 'string') return escapeHtml(String(vnode));
-  
-  // Handle arrays
-  if (Array.isArray(vnode)) {
-    return vnode.map(child => renderNodeToString(child)).join('');
-  }
-  
-  // Handle objects without type (not VNode)
-  if (typeof vnode !== 'object' || vnode.type === undefined) {
-    return escapeHtml(String(vnode));
-  }
-  
-  const { type, props } = vnode;
-  
-  // Handle function components
-  if (typeof type === 'function') {
-    // Handle Fragment
-    if (type.name === 'Fragment' || (type as unknown) === Symbol.for('react.fragment')) {
-      const children = props?.children;
-      if (children == null) return '';
-      return Array.isArray(children)
-        ? children.map(child => renderNodeToString(child)).join('')
-        : renderNodeToString(children);
+export async function* renderToStream(vnode: VNode | any, options: StreamOptions = {}): AsyncGenerator<string> {
+  const chunkSize = options.chunkSize ?? 16 * 1024;
+  let buffer = '';
+  prepareRender();
+  try {
+    for (const chunk of renderChunks(vnode)) {
+      buffer += chunk;
+      if (buffer.length >= chunkSize) {
+        const out = buffer;
+        buffer = '';
+        yield out;
+      }
     }
-    
+  } finally {
+    finishRender();
+  }
+  if (buffer) yield buffer;
+}
+
+/** JSON for embedding in <script>: valid JSON that can't close the tag. */
+export function serializeForScript(data: unknown): string {
+  return JSON.stringify(data ?? null)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+// ---------------------------------------------------------------------------
+// Tree walker
+// ---------------------------------------------------------------------------
+
+function* renderChunks(vnode: any): Generator<string> {
+  if (vnode === null || vnode === undefined || typeof vnode === 'boolean') return;
+  if (typeof vnode === 'number' || typeof vnode === 'string') {
+    yield escapeHtml(String(vnode));
+    return;
+  }
+  if (Array.isArray(vnode)) {
+    for (const child of vnode) yield* renderChunks(child);
+    return;
+  }
+  if (typeof vnode !== 'object' || vnode.type === undefined) {
+    yield escapeHtml(String(vnode));
+    return;
+  }
+
+  const { type, props } = vnode;
+
+  if (typeof type === 'function') {
+    if (type.name === 'Fragment' || (type as unknown) === Symbol.for('react.fragment')) {
+      yield* renderChunks(props?.children);
+      return;
+    }
+
     const ctx = getProviderContext(type);
     if (ctx) {
       ctx._push(props?.value);
       try {
-        return renderNodeToString(props?.children);
+        yield* renderChunks(props?.children);
       } finally {
         ctx._pop();
       }
+      return;
     }
 
-    const Component = type as Component;
-    try {
-      const renderedNode = Component(props || {});
-      return renderNodeToString(renderedNode);
-    } catch (error) {
-      console.error('Error rendering component:', error);
-      return `<!-- Error rendering component: ${escapeHtml(String(error))} -->`;
-    }
-  }
-  
-  // Handle intrinsic elements (regular HTML tags)
-  if (typeof type === 'string') {
-    const tag = type;
-    let attrs = '';
-    
-    // Convert props to HTML attributes
-    if (props) {
-      for (const [key, value] of Object.entries(props)) {
-        if (key === 'children') continue;
-        if (key === 'dangerouslySetInnerHTML') continue;
-        if (key === 'ref') continue;
-        if (value === undefined || value === null || value === false) continue;
-        
-        let attrName = key;
-        let attrValue = value;
-        
-        // Handle special attribute names
-        if (key === 'className') attrName = 'class';
-        else if (key === 'htmlFor') attrName = 'for';
-        else if (key === 'tabIndex') attrName = 'tabindex';
-        
-        // Skip event handlers
-        if (attrName.startsWith('on') && typeof value === 'function') continue;
-
-        // Never emit attribute names that could break out of the tag
-        if (!VALID_ATTR_NAME.test(attrName)) continue;
-        
-        // Handle style object
-        if (attrName === 'style' && typeof value === 'object') {
-          attrValue = Object.entries(value)
-            .map(([prop, val]) => {
-              const cssProperty = prop.replace(/([A-Z])/g, '-$1').toLowerCase();
-              return `${cssProperty}: ${val}`;
-            })
-            .join('; ');
-        }
-        
-        // Handle boolean attributes
-        if (value === true) {
-          attrs += ` ${attrName}`;
-        } else {
-          attrs += ` ${attrName}="${escapeHtml(String(attrValue))}"`;
-        }
+    if (getErrorBoundary(type)) {
+      // Render the children fully first so a failure can be replaced by the fallback
+      let html: string;
+      try {
+        html = [...renderChunks(props?.children)].join('');
+      } catch (error) {
+        yield* renderChunks(renderFallback(props, error));
+        return;
       }
+      yield html;
+      return;
     }
-    
-    // Self-closing tags
-    if (VOID_ELEMENTS.has(tag)) {
-      return `<${tag}${attrs} />`;
-    }
-    
-    // Handle dangerouslySetInnerHTML
-    if (props?.dangerouslySetInnerHTML?.__html) {
-      return `<${tag}${attrs}>${props.dangerouslySetInnerHTML.__html}</${tag}>`;
-    }
-    
-    // Process children
-    let children = '';
-    const childrenArray = props?.children 
-      ? Array.isArray(props.children) ? props.children : [props.children]
-      : [];
-    
-    for (const child of childrenArray) {
-      children += renderNodeToString(child);
-    }
-    
-    return `<${tag}${attrs}>${children}</${tag}>`;
+
+    yield* renderChunks((type as Component)(props || {}));
+    return;
   }
-  
-  // Handle Fragment symbol
+
+  if (typeof type === 'string') {
+    yield openTag(type, props);
+    if (VOID_ELEMENTS.has(type)) return;
+    if (props?.dangerouslySetInnerHTML?.__html != null) {
+      yield String(props.dangerouslySetInnerHTML.__html);
+    } else {
+      yield* renderChunks(props?.children);
+    }
+    yield `</${type}>`;
+    return;
+  }
+
   if (type === Symbol.for('react.fragment')) {
-    const children = props?.children;
-    if (children == null) return '';
-    return Array.isArray(children)
-      ? children.map(child => renderNodeToString(child)).join('')
-      : renderNodeToString(children);
+    yield* renderChunks(props?.children);
+    return;
   }
-  
-  // Fallback for unknown node types
+
   console.warn('Unknown vnode type:', type);
-  return '';
+}
+
+function openTag(tag: string, props: any): string {
+  let attrs = '';
+  if (props) {
+    for (const [key, value] of Object.entries(props)) {
+      if (key === 'children' || key === 'dangerouslySetInnerHTML' || key === 'ref' || key === 'key') continue;
+      if (value === undefined || value === null || value === false) continue;
+
+      let attrName = key;
+      let attrValue: any = value;
+      if (key === 'className') attrName = 'class';
+      else if (key === 'htmlFor') attrName = 'for';
+      else if (key === 'tabIndex') attrName = 'tabindex';
+
+      if (attrName.startsWith('on') && typeof value === 'function') continue;
+      if (!VALID_ATTR_NAME.test(attrName)) continue;
+
+      if (attrName === 'style' && typeof value === 'object') {
+        attrValue = Object.entries(value as Record<string, unknown>)
+          .map(([prop, val]) => `${prop.replace(/([A-Z])/g, '-$1').toLowerCase()}: ${val}`)
+          .join('; ');
+      }
+
+      attrs += value === true ? ` ${attrName}` : ` ${attrName}="${escapeHtml(String(attrValue))}"`;
+    }
+  }
+  return VOID_ELEMENTS.has(tag) ? `<${tag}${attrs} />` : `<${tag}${attrs}>`;
 }
 
 /**

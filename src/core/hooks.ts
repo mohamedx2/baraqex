@@ -364,7 +364,9 @@ export function useReducer<S, A>(
 }
 
 /**
- * useErrorBoundary — catches errors in child components
+ * useErrorBoundary — local error state ([error, reset]) for errors you catch
+ * yourself, e.g. in event handlers or async code. To catch errors thrown while
+ * rendering child components, wrap them in <ErrorBoundary fallback={...}>.
  */
 export function useErrorBoundary(): [Error | null, () => void] {
   const [error, setError] = useState<Error | null>(null);

@@ -118,7 +118,7 @@ export function generateErrorPage(
   const title = `${statusCode} - ${errorMessages[statusCode] || 'Error'}`;
   
   // Generate error details (only in development)
-  const isDev = process.env.NODE_ENV !== 'production';
+  const isDev = typeof process === 'undefined' || process.env?.NODE_ENV !== 'production';
   const errorDetails = isDev && error ? `
     <div class="error-details">
       <pre>${escapeHtml(error.stack || error.message)}</pre>

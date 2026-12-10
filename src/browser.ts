@@ -5,7 +5,6 @@
 
 // Re-export everything from core for browser usage (standalone, no external dependencies)
 export * from './core/index.js';
-import { escapeHtml } from './core/utils.js';
 
 // Export WASM functionality (browser-only functions)
 export { loadGoWasm, callWasmFunction, isWasmReady, getWasmFunctions, useGoWasm } from './wasm.js';
@@ -32,15 +31,9 @@ export const generateToken = (length: number = 32) => {
   return Array.from(array, byte => byte.toString(16).padStart(2, '0')).join('');
 };
 
-// Browser-safe template utilities
-export const generateDocument = (content: string, options: any = {}) => 
-  `<!DOCTYPE html><html><head><title>${escapeHtml(String(options.title || 'App'))}</title></head><body>${content}</body></html>`;
-
-export const generateErrorPage = (code: number, message: string) => 
-  `<div>Error ${code}: ${message}</div>`;
-
-export const generateLoadingPage = (message: string = 'Loading...') => 
-  `<div>${message}</div>`;
+// HTML document helpers (same implementation as baraqex/server)
+export { generateDocument, generateErrorPage, generateLoadingPage, serializeJson } from './server/templates.js';
+export type { DocumentOptions } from './server/templates.js';
 
 // ---------------------------------------------------------------------------
 // Server-only APIs

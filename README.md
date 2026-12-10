@@ -54,10 +54,12 @@ Build universal web applications with React-like syntax and Go-powered performan
 ### Create a New Project
 
 ```bash
-npx create-baraqex-app my-app
+npx baraqex create my-app -y --install
 cd my-app
 npm run dev
 ```
+
+`-y` uses the recommended `app` template (SSR pages, API routes, tests, Docker); leave it out to pick a template.
 
 ### Or Install Manually
 
@@ -102,6 +104,22 @@ Put pages in `src/pages`, API routes in `src/api` and static files in `public/`,
 | `baraqex start` | Production server: SSR, API routes, static files, `/healthz` (`PORT` or `--port`) |
 | `baraqex export` | Static site (SSG) into `out/` |
 | `baraqex docker` | Writes a multi-stage `Dockerfile`, `.dockerignore` and `docker-compose.yml` |
+
+Generators and tools:
+
+| Command | What it does |
+| --- | --- |
+| `baraqex add:page <name>` | Page in `src/pages` (`about`, `blog/[slug]`, `docs/[...path]`); `--ssr` or `--static` add data functions |
+| `baraqex add:api <name>` | API route in `src/api` with `-m get,post,put,patch,delete` handlers |
+| `baraqex add:component <Name>` | Component in `src/components` (`--effect`, `--no-state`) |
+| `baraqex add:wasm [name]` | Go WebAssembly module with build scripts |
+| `baraqex routes` | Lists pages (SSR or static) and API routes with their methods |
+| `baraqex doctor` | Checks the project (deps, config, routes, build freshness, port); exits 1 on problems |
+| `baraqex analyze` | Client bundle sizes (raw and gzip) measured from the last build |
+| `baraqex bench` | Measures `renderToString`/`renderToStream` speed on your machine |
+| `baraqex info` | Node, npm, OS, Go, Docker and baraqex versions |
+
+`routes`, `analyze`, `bench` and `info` accept `--json`.
 
 Optional `baraqex.config.js`: `{ port, title, lang, styles, srcDir, outDir, exportDir }`.
 
@@ -342,21 +360,14 @@ my-app/
 
 ## ⚡ Performance
 
-Baraqex is designed for speed:
-
-| Metric | Value |
-|--------|-------|
-| Bundle Size | 14.2 KB (gzipped) |
-| First Paint | < 50ms |
-| Server Start | < 200ms |
-| WASM Load | < 100ms |
-| Rate Limit Check | < 0.01ms |
-
-Run benchmarks yourself:
+Measure on your own machine and project instead of trusting a table:
 
 ```bash
-npm run benchmark
+npx baraqex bench            # SSR timings for a 1000-component tree
+npx baraqex build && npx baraqex analyze   # real client bundle sizes
 ```
+
+`renderToStream` sends the first HTML chunk before the rest of the page is rendered.
 
 ---
 
@@ -402,20 +413,11 @@ npm run dev
 
 ## 📦 Templates
 
-Create projects with pre-configured templates:
+`baraqex create` lists the templates shipped with the CLI. `app` is the default and is kept
+in sync with the current version; older templates are marked as legacy in the list.
 
 ```bash
-# Basic app
-npx create-baraqex-app my-app --template basic
-
-# Full-stack with database
-npx create-baraqex-app my-app --template fullstack
-
-# SSR application
-npx create-baraqex-app my-app --template ssr
-
-# WASM-powered app
-npx create-baraqex-app my-app --template wasm
+npx baraqex create my-app --template app
 ```
 
 ---
